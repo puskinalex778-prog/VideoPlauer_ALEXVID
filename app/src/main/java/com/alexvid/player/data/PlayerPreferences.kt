@@ -67,6 +67,15 @@ class PlayerPreferences(context: Context) {
         private const val KEY_GALLERY_VIDEOS = "gallery_added_videos"
         private const val KEY_AUTO_CLEAR_CACHE = "auto_clear_cache"
 
+        // Pro Features: Bookmarks, Equalizer, IPTV, Clock/Battery
+        private const val KEY_BOOKMARKS = "video_bookmarks"
+        private const val KEY_EQ_ENABLED = "eq_enabled"
+        private const val KEY_EQ_PRESET = "eq_preset"
+        private const val KEY_EQ_PREAMP = "eq_preamp"
+        private const val KEY_EQ_BANDS = "eq_bands"
+        private const val KEY_LAST_IPTV_URL = "last_iptv_url"
+        private const val KEY_SHOW_CLOCK_BATTERY = "show_clock_battery"
+
         private const val MAX_HISTORY = 40
     }
 
@@ -372,6 +381,105 @@ class PlayerPreferences(context: Context) {
         get() = prefs.getBoolean(KEY_AUTO_CLEAR_CACHE, true)
         set(value) = prefs.edit().putBoolean(KEY_AUTO_CLEAR_CACHE, value).apply()
 
+    // --- Clock & Battery Overlay ---
+
+    var showClockBattery: Boolean
+        get() = prefs.getBoolean(KEY_SHOW_CLOCK_BATTERY, true)
+        set(value) = prefs.edit().putBoolean(KEY_SHOW_CLOCK_BATTERY, value).apply()
+
+    // --- Equalizer ---
+
+    var eqEnabled: Boolean
+        get() = prefs.getBoolean(KEY_EQ_ENABLED, false)
+        set(value) = prefs.edit().putBoolean(KEY_EQ_ENABLED, value).apply()
+
+    var eqPresetIndex: Int
+        get() = prefs.getInt(KEY_EQ_PRESET, -1)
+        set(value) = prefs.edit().putInt(KEY_EQ_PRESET, value).apply()
+
+    var eqPreamp: Float
+        get() = prefs.getFloat(KEY_EQ_PREAMP, 0f).coerceIn(-20f, 20f)
+        set(value) = prefs.edit().putFloat(KEY_EQ_PREAMP, value.coerceIn(-20f, 20f)).apply()
+
+    fun getEqBands(bandCount: Int): FloatArray {
+        val raw = prefs.getString(KEY_EQ_BANDS, null) ?: return FloatArray(bandCount) { 0f }
+        val parts = raw.split(",")
+        return FloatArray(bandCount) { i ->
+            parts.getOrNull(i)?.toFloatOrNull()?.coerceIn(-20f, 20f) ?: 0f
+        }
+    }
+
+    fun saveEqBands(bands: FloatArray) {
+        prefs.edit().putString(KEY_EQ_BANDS, bands.joinToString(",")).apply()
+    }
+
+    // --- IPTV ---
+
+    var lastIptvUrl: String
+        get() = prefs.getString(KEY_LAST_IPTV_URL, "") ?: ""
+        set(value) = prefs.edit().putString(KEY_LAST_IPTV_URL, value).apply()
+
+    // --- Video Bookmarks (Timecodes for film review) ---
+
+    data class VideoBookmark(
+        val id: String,
+        val timeMs: Long,
+        val note: String
+    )
+
+    fun getBookmarks(uriKey: String): List<VideoBookmark> {
+        val root = loadBookmarksRoot()
+        val arr = root.optJSONArray(uriKey) ?: return emptyList()
+        val result = mutableListOf<VideoBookmark>()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            result.add(
+                VideoBookmark(
+                    id = o.optString("id"),
+                    timeMs = o.optLong("t", 0L),
+                    note = o.optString("n", "")
+                )
+            )
+        }
+        return result.sortedBy { it.timeMs }
+    }
+
+    fun addBookmark(uriKey: String, timeMs: Long, note: String) {
+        val list = getBookmarks(uriKey).toMutableList()
+        list.add(VideoBookmark(UUID.randomUUID().toString(), timeMs, note.trim()))
+        persistBookmarks(uriKey, list.sortedBy { it.timeMs })
+    }
+
+    fun removeBookmark(uriKey: String, bookmarkId: String) {
+        val list = getBookmarks(uriKey).filterNot { it.id == bookmarkId }
+        persistBookmarks(uriKey, list)
+    }
+
+    private fun loadBookmarksRoot(): JSONObject {
+        val raw = prefs.getString(KEY_BOOKMARKS, null) ?: return JSONObject()
+        return runCatching { JSONObject(raw) }.getOrDefault(JSONObject())
+    }
+
+    private fun persistBookmarks(uriKey: String, list: List<VideoBookmark>) {
+        val root = loadBookmarksRoot()
+        if (list.isEmpty()) {
+            root.remove(uriKey)
+        } else {
+            val arr = JSONArray()
+            for (b in list) {
+                arr.put(
+                    JSONObject().apply {
+                        put("id", b.id)
+                        put("t", b.timeMs)
+                        put("n", b.note)
+                    }
+                )
+            }
+            root.put(uriKey, arr)
+        }
+        prefs.edit().putString(KEY_BOOKMARKS, root.toString()).apply()
+    }
+
     // --- Gallery Imported Videos ---
 
     fun getGalleryVideos(): List<LocalVideo> {
@@ -448,12 +556,14 @@ class PlayerPreferences(context: Context) {
         val savedStreams = prefs.getString(KEY_STREAMS, null)
         val savedHistory = prefs.getString(KEY_HISTORY, null)
         val savedGallery = prefs.getString(KEY_GALLERY_VIDEOS, null)
+        val savedBookmarks = prefs.getString(KEY_BOOKMARKS, null)
         prefs.edit().clear().apply()
         prefs.edit().apply {
             if (savedPositions != null) putString(KEY_POSITIONS, savedPositions)
             if (savedStreams != null) putString(KEY_STREAMS, savedStreams)
             if (savedHistory != null) putString(KEY_HISTORY, savedHistory)
             if (savedGallery != null) putString(KEY_GALLERY_VIDEOS, savedGallery)
+            if (savedBookmarks != null) putString(KEY_BOOKMARKS, savedBookmarks)
         }.apply()
     }
 }

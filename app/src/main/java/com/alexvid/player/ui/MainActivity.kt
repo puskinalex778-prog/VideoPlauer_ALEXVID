@@ -126,11 +126,43 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         refreshHistory()
+        refreshContinueBanner()
         val cacheStep = ((prefs.networkCachingMs - 500) / 500).coerceIn(0, 10)
         binding.seekNetworkCache.progress = cacheStep
         binding.tvCacheValue.text = "${getString(R.string.network_cache_label)}: ${prefs.networkCachingMs} мс"
         if (hasVideoPermission() && allVideos.isNotEmpty()) {
             videoAdapter.notifyDataSetChanged()
+        }
+    }
+
+    private fun refreshContinueBanner() {
+        val last = prefs.getHistory().firstOrNull()
+        if (last == null) {
+            binding.cardContinueWatching.visibility = View.GONE
+            return
+        }
+        binding.cardContinueWatching.visibility = View.VISIBLE
+        binding.tvContinueTitle.text = last.title
+        val typeTag = if (last.isOnline) "Онлайн" else "Видео"
+        val posPart = if (last.durationMs > 0L) {
+            "${FormatUtils.formatDuration(last.positionMs)} / ${FormatUtils.formatDuration(last.durationMs)}"
+        } else if (last.positionMs > 0L) {
+            FormatUtils.formatDuration(last.positionMs)
+        } else {
+            "Открыть снова"
+        }
+        binding.tvContinueTime.text = "$typeTag • $posPart"
+        binding.cardContinueWatching.setOnClickListener {
+            startActivity(
+                PlayerActivity.createIntent(
+                    context = this,
+                    uriString = last.uriString,
+                    title = last.title,
+                    userAgent = last.userAgent,
+                    referer = last.referer,
+                    cacheMs = prefs.networkCachingMs
+                )
+            )
         }
     }
 
@@ -466,6 +498,10 @@ class MainActivity : AppCompatActivity() {
             prefs.saveStream(title, cleanUrl, ua, ref)
             refreshStreams()
             Toast.makeText(this, R.string.stream_saved, Toast.LENGTH_SHORT).show()
+        }
+
+        binding.cardOpenIptv.setOnClickListener {
+            startActivity(Intent(this, IptvActivity::class.java))
         }
 
         refreshStreams()

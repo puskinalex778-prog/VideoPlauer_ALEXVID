@@ -5,6 +5,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.ColorMatrixColorFilter
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.media.MediaScannerConnection
@@ -52,13 +53,31 @@ object ScreenshotHelper {
         scale: Float,
         translationX: Float,
         translationY: Float,
-        cropToVisibleViewport: Boolean
+        cropToVisibleViewport: Boolean,
+        colorConfig: VideoColorConfig = VideoColorConfig.STANDARD
     ): Pair<Bitmap?, Boolean> {
         val textureView = findTextureView(vlcLayout) ?: return null to false
         val rawBitmap = textureView.bitmap ?: return null to false
 
         if (!cropToVisibleViewport || scale <= 1.01f) {
-            return rawBitmap to false
+            if (colorConfig.isDefault()) {
+                return rawBitmap to false
+            }
+            val filtered = Bitmap.createBitmap(rawBitmap.width, rawBitmap.height, Bitmap.Config.ARGB_8888)
+            val c = Canvas(filtered)
+            val m = Matrix().apply {
+                if (colorConfig.mirrored) {
+                    postScale(-1f, 1f, rawBitmap.width * 0.5f, rawBitmap.height * 0.5f)
+                }
+            }
+            val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+                if (colorConfig.hasColorFilter()) {
+                    colorFilter = ColorMatrixColorFilter(VideoFilterHelper.buildColorMatrix(colorConfig))
+                }
+            }
+            c.drawBitmap(rawBitmap, m, p)
+            rawBitmap.recycle()
+            return filtered to false
         }
 
         val viewportW = viewportView.width
@@ -94,14 +113,15 @@ object ScreenshotHelper {
 
         val pivotX = vlcW * 0.5f
         val pivotY = vlcH * 0.5f
+        val effectiveScaleX = if (colorConfig.mirrored) -scale else scale
 
         val matrix = Matrix().apply {
             // Map rawBitmap pixels -> textureView view coordinates
             postScale(texW / rawBitmap.width.toFloat(), texH / rawBitmap.height.toFloat())
             // Position textureView inside vlcLayout
             postTranslate(offsetX, offsetY)
-            // Apply vlcLayout zoom around its pivot
-            postScale(scale, scale, pivotX, pivotY)
+            // Apply vlcLayout zoom (+ optional mirror) around its pivot
+            postScale(effectiveScaleX, scale, pivotX, pivotY)
             // Apply vlcLayout translation (pan)
             postTranslate(translationX, translationY)
             // Apply output scale if viewport was capped
@@ -110,7 +130,11 @@ object ScreenshotHelper {
             }
         }
 
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+            if (colorConfig.hasColorFilter()) {
+                colorFilter = ColorMatrixColorFilter(VideoFilterHelper.buildColorMatrix(colorConfig))
+            }
+        }
         canvas.drawBitmap(rawBitmap, matrix, paint)
         rawBitmap.recycle()
 

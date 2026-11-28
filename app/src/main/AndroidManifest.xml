@@ -43,6 +43,11 @@
             android:label="@string/settings_title" />
 
         <activity
+            android:name=".ui.IptvActivity"
+            android:exported="false"
+            android:label="IPTV Плейлисты" />
+
+        <activity
             android:name=".player.PlayerActivity"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|keyboard"
             android:exported="true"

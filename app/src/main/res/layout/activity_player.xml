@@ -160,6 +160,24 @@
         android:textStyle="bold"
         android:visibility="gone" />
 
+    <!-- A-B Loop Status Pill (Tap to clear) -->
+    <TextView
+        android:id="@+id/tvAbLoopBadge"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|center_horizontal"
+        android:layout_marginTop="56dp"
+        android:background="@drawable/bg_osd_pill"
+        android:clickable="true"
+        android:focusable="true"
+        android:paddingHorizontal="16dp"
+        android:paddingVertical="6dp"
+        android:text="🔁 A–B: 00:00 → 00:10  ✕"
+        android:textColor="@color/accent_orange"
+        android:textSize="12sp"
+        android:textStyle="bold"
+        android:visibility="gone" />
+
     <!-- Double-Tap Left/Right Indicators -->
     <TextView
         android:id="@+id/tvDoubleTapLeft"
@@ -282,14 +300,31 @@
                     android:textSize="16sp"
                     android:textStyle="bold" />
 
-                <TextView
-                    android:id="@+id/tvStreamBadge"
+                <LinearLayout
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="ОНЛАЙН ПОТОК"
-                    android:textColor="@color/accent_cyan"
-                    android:textSize="11sp"
-                    android:visibility="gone" />
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:id="@+id/tvStreamBadge"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginEnd="8dp"
+                        android:text="ОНЛАЙН ПОТОК"
+                        android:textColor="@color/accent_cyan"
+                        android:textSize="11sp"
+                        android:visibility="gone" />
+
+                    <TextView
+                        android:id="@+id/tvClockBattery"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="21:30 • 🔋 100%"
+                        android:textColor="@color/text_secondary"
+                        android:textSize="11sp"
+                        android:visibility="gone" />
+                </LinearLayout>
             </LinearLayout>
 
             <TextView
@@ -305,18 +340,10 @@
                 android:textStyle="bold" />
 
             <ImageButton
-                android:id="@+id/btnSleepTimer"
-                android:layout_width="40dp"
-                android:layout_height="40dp"
-                android:layout_marginStart="4dp"
-                android:background="?attr/selectableItemBackgroundBorderless"
-                android:contentDescription="@string/sleep_timer_title"
-                android:src="@drawable/ic_timer" />
-
-            <ImageButton
                 android:id="@+id/btnPip"
                 android:layout_width="40dp"
                 android:layout_height="40dp"
+                android:layout_marginStart="4dp"
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:contentDescription="PiP"
                 android:src="@drawable/ic_pip" />
@@ -328,6 +355,15 @@
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:contentDescription="Rotate"
                 android:src="@drawable/ic_rotate" />
+
+            <ImageButton
+                android:id="@+id/btnProTools"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="Инструменты PRO"
+                android:src="@drawable/ic_more"
+                app:tint="@color/accent_cyan" />
 
             <ImageButton
                 android:id="@+id/btnPlayerSettings"
@@ -495,6 +531,33 @@
                         android:background="?attr/selectableItemBackgroundBorderless"
                         android:contentDescription="Frame by frame"
                         android:src="@drawable/ic_frame_mode" />
+
+                    <ImageButton
+                        android:id="@+id/btnBookmarks"
+                        android:layout_width="42dp"
+                        android:layout_height="42dp"
+                        android:layout_marginStart="4dp"
+                        android:background="?attr/selectableItemBackgroundBorderless"
+                        android:contentDescription="Закладки"
+                        android:src="@drawable/ic_bookmark_add" />
+
+                    <ImageButton
+                        android:id="@+id/btnEqualizer"
+                        android:layout_width="42dp"
+                        android:layout_height="42dp"
+                        android:layout_marginStart="4dp"
+                        android:background="?attr/selectableItemBackgroundBorderless"
+                        android:contentDescription="Эквалайзер"
+                        android:src="@drawable/ic_equalizer" />
+
+                    <ImageButton
+                        android:id="@+id/btnVideoFilter"
+                        android:layout_width="42dp"
+                        android:layout_height="42dp"
+                        android:layout_marginStart="4dp"
+                        android:background="?attr/selectableItemBackgroundBorderless"
+                        android:contentDescription="Цвет и зеркало"
+                        android:src="@drawable/ic_tune" />
 
                     <Space
                         android:layout_width="0dp"

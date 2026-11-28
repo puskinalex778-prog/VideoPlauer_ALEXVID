@@ -230,6 +230,13 @@ class SettingsActivity : AppCompatActivity() {
             checked = prefs.gestureLongPress2x
         ) { prefs.gestureLongPress2x = it }
 
+        addSwitch(
+            gestureCard,
+            title = "Часы и заряд батареи в плеере",
+            subtitle = "Показывать текущее время и процент заряда в верхней панели",
+            checked = prefs.showClockBattery
+        ) { prefs.showClockBattery = it }
+
         addOption(
             gestureCard,
             title = "Автоскрытие кнопок управления",

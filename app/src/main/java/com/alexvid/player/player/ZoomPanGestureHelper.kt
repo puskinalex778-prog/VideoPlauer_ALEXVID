@@ -34,6 +34,8 @@ class ZoomPanGestureHelper(
         private set
     var translationY: Float = 0f
         private set
+    var mirrored: Boolean = false
+        private set
 
     private var activePointerId = MotionEvent.INVALID_POINTER_ID
     private var lastTouchX = 0f
@@ -123,6 +125,11 @@ class ZoomPanGestureHelper(
         applyTransform()
     }
 
+    fun setMirrored(enabled: Boolean) {
+        mirrored = enabled
+        applyTransform()
+    }
+
     fun reset() {
         scale = MIN_SCALE
         translationX = 0f
@@ -150,7 +157,7 @@ class ZoomPanGestureHelper(
         clampTranslation()
         videoView.pivotX = videoView.width * 0.5f
         videoView.pivotY = videoView.height * 0.5f
-        videoView.scaleX = scale
+        videoView.scaleX = if (mirrored) -scale else scale
         videoView.scaleY = scale
         videoView.translationX = translationX
         videoView.translationY = translationY

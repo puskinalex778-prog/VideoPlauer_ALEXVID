@@ -3,6 +3,8 @@ package com.alexvid.player.player
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.PictureInPictureParams
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
@@ -10,6 +12,7 @@ import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.media.AudioManager
 import android.net.Uri
+import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -19,8 +22,11 @@ import android.provider.Settings
 import android.util.Rational
 import android.view.MotionEvent
 import android.view.View
+import android.widget.ImageButton
+import android.widget.LinearLayout
 import android.widget.RadioButton
 import android.widget.SeekBar
+import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
@@ -35,10 +41,14 @@ import com.alexvid.player.data.CacheHelper
 import com.alexvid.player.data.PlayerPreferences
 import com.alexvid.player.data.VideoScanner
 import com.alexvid.player.databinding.ActivityPlayerBinding
+import com.alexvid.player.databinding.DialogBookmarksBinding
+import com.alexvid.player.databinding.DialogEqualizerBinding
 import com.alexvid.player.databinding.DialogSubtitlesBinding
+import com.alexvid.player.databinding.DialogVideoFilterBinding
 import com.alexvid.player.model.FormatUtils
 import com.alexvid.player.model.HistoryItem
 import com.alexvid.player.ui.SettingsActivity
+import com.google.android.material.chip.Chip
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -47,6 +57,8 @@ import org.videolan.libvlc.LibVLC
 import org.videolan.libvlc.Media
 import org.videolan.libvlc.MediaPlayer
 import org.videolan.libvlc.interfaces.IMedia
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -128,6 +140,18 @@ class PlayerActivity : AppCompatActivity() {
     private var pendingScreenshotCrop: Boolean = true
     private var frameRepeatRunnable: Runnable? = null
 
+    // PRO Features: Color Filter, A-B Loop, Equalizer, Clock/Battery
+    private var colorConfig = VideoColorConfig.STANDARD
+    private var abLoopStartMs: Long = -1L
+    private var abLoopEndMs: Long = -1L
+    private var activeEqualizer: MediaPlayer.Equalizer? = null
+    private val clockUpdateRunnable = object : Runnable {
+        override fun run() {
+            updateClockAndBattery()
+            handler.postDelayed(this, 15_000L)
+        }
+    }
+
     private val scaleModes = listOf(
         MediaPlayer.ScaleType.SURFACE_BEST_FIT to R.string.scale_best_fit,
         MediaPlayer.ScaleType.SURFACE_FIT_SCREEN to R.string.scale_fit_screen,
@@ -192,6 +216,21 @@ class PlayerActivity : AppCompatActivity() {
         setupImmersiveSystemUi()
         binding.playerRoot.keepScreenOn = prefs.keepScreenOn
         mediaPlayer?.setAudioDelay(prefs.defaultAudioDelayMs * 1000L)
+        updateClockAndBattery()
+        handler.removeCallbacks(clockUpdateRunnable)
+        handler.postDelayed(clockUpdateRunnable, 15_000L)
+    }
+
+    private fun updateClockAndBattery() {
+        if (!prefs.showClockBattery) {
+            binding.tvClockBattery.visibility = View.GONE
+            return
+        }
+        val timeStr = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
+        val bm = getSystemService(Context.BATTERY_SERVICE) as? BatteryManager
+        val pct = bm?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) ?: -1
+        binding.tvClockBattery.text = if (pct in 0..100) "$timeStr • 🔋 $pct%" else timeStr
+        binding.tvClockBattery.visibility = View.VISIBLE
     }
 
     private fun applyOrientationPreference() {
@@ -379,6 +418,8 @@ class PlayerActivity : AppCompatActivity() {
         player.rate = normalPlaybackRate
         player.setVolume(softwareVolumeBoost)
         player.setAudioDelay(prefs.defaultAudioDelayMs * 1000L)
+        applySavedEqualizer()
+        clearAbLoop()
         player.play()
 
         if (!isOnlineStream && prefs.subtitleAutoLoad) {
@@ -461,6 +502,11 @@ class PlayerActivity : AppCompatActivity() {
                 MediaPlayer.Event.TimeChanged -> {
                     val time = event.timeChanged
                     val len = player.length
+                    // A-B Loop auto jump back to point A
+                    if (abLoopStartMs >= 0L && abLoopEndMs > abLoopStartMs && time >= abLoopEndMs) {
+                        player.setTime(abLoopStartMs, false)
+                        return@runOnUiThread
+                    }
                     if (!isSeekingFromBar) {
                         binding.tvCurrentTime.text = FormatUtils.formatDuration(time)
                         if (len > 0L) {
@@ -603,7 +649,14 @@ class PlayerActivity : AppCompatActivity() {
         binding.btnPip.setOnClickListener { enterPipMode() }
 
         binding.btnSpeed.setOnClickListener { showSpeedDialog() }
-        binding.btnSleepTimer.setOnClickListener { showSleepTimerDialog() }
+        binding.btnProTools.setOnClickListener { showProToolsMenu() }
+        binding.btnBookmarks.setOnClickListener { showBookmarksDialog() }
+        binding.btnEqualizer.setOnClickListener { showEqualizerDialog() }
+        binding.btnVideoFilter.setOnClickListener { showVideoFilterDialog() }
+        binding.tvAbLoopBadge.setOnClickListener {
+            clearAbLoop()
+            showOsd(R.drawable.ic_ab_loop, "A–B повтор выключен")
+        }
         binding.btnSubtitles.setOnClickListener { showSubtitlesDialog() }
         binding.btnAudioTrack.setOnClickListener { showAudioTracksDialog() }
 
@@ -894,7 +947,8 @@ class PlayerActivity : AppCompatActivity() {
             scale = scale,
             translationX = tx,
             translationY = ty,
-            cropToVisibleViewport = cropToVisibleZoom
+            cropToVisibleViewport = cropToVisibleZoom,
+            colorConfig = colorConfig
         )
 
         if (bitmap == null) {
@@ -1197,6 +1251,577 @@ class PlayerActivity : AppCompatActivity() {
         handler.postDelayed(hideUnlockBtnRunnable, 3000L)
     }
 
+    // --- PRO Tools: Equalizer, Video Filters & Mirror, A-B Loop, Bookmarks, Media Info ---
+
+    private fun showProToolsMenu() {
+        val abLabel = when {
+            abLoopStartMs < 0L -> "🔁 A–B Повтор: Поставить точку A"
+            abLoopEndMs < 0L -> "🔁 A–B Повтор: Поставить точку B (A = ${FormatUtils.formatDuration(abLoopStartMs)})"
+            else -> "🔁 A–B Повтор: Сбросить (${FormatUtils.formatDuration(abLoopStartMs)} → ${FormatUtils.formatDuration(abLoopEndMs)})"
+        }
+        val items = arrayOf(
+            "🎛 Эквалайзер и задержка звука",
+            "🎨 Цвет, контраст, ночной режим и зеркало",
+            abLabel,
+            "🔖 Закладки (Таймкоды для обзора)",
+            "📊 Инфо о видео (Кодек / FPS / Битрейт)",
+            "⏱ Таймер сна",
+            "⚙ Настройки ALEXVID"
+        )
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Инструменты ALEXVID PRO")
+            .setItems(items) { _, which ->
+                when (which) {
+                    0 -> showEqualizerDialog()
+                    1 -> showVideoFilterDialog()
+                    2 -> toggleAbLoopPoint()
+                    3 -> showBookmarksDialog()
+                    4 -> showMediaInfoDialog()
+                    5 -> showSleepTimerDialog()
+                    6 -> startActivity(Intent(this, SettingsActivity::class.java))
+                }
+            }
+            .show()
+    }
+
+    // --- 1. 10-Band Audio Equalizer (LibVLC) + Live Bluetooth Audio Delay ---
+
+    private fun applySavedEqualizer() {
+        val player = mediaPlayer ?: return
+        if (!prefs.eqEnabled) {
+            player.setEqualizer(null)
+            activeEqualizer = null
+            binding.btnEqualizer.clearColorFilter()
+            return
+        }
+        val bandCount = MediaPlayer.Equalizer.getBandCount()
+        val eq = MediaPlayer.Equalizer.create()
+        eq.setPreAmp(prefs.eqPreamp)
+        val savedBands = prefs.getEqBands(bandCount)
+        for (i in 0 until bandCount) {
+            eq.setAmp(i, savedBands[i])
+        }
+        activeEqualizer = eq
+        player.setEqualizer(eq)
+        binding.btnEqualizer.setColorFilter(ContextCompat.getColor(this, R.color.accent_cyan))
+    }
+
+    private fun showEqualizerDialog() {
+        val player = mediaPlayer ?: return
+        val b = DialogEqualizerBinding.inflate(layoutInflater)
+        val bandCount = MediaPlayer.Equalizer.getBandCount()
+        val presetCount = MediaPlayer.Equalizer.getPresetCount()
+        val currentBands = prefs.getEqBands(bandCount)
+        var eqEnabled = prefs.eqEnabled
+        var preamp = prefs.eqPreamp
+
+        val bandSeeks = mutableListOf<SeekBar>()
+        val bandLabels = mutableListOf<TextView>()
+
+        fun pushEqualizerToPlayer() {
+            prefs.eqEnabled = eqEnabled
+            prefs.eqPreamp = preamp
+            prefs.saveEqBands(currentBands)
+            if (!eqEnabled) {
+                player.setEqualizer(null)
+                activeEqualizer = null
+                binding.btnEqualizer.clearColorFilter()
+            } else {
+                val eq = MediaPlayer.Equalizer.create()
+                eq.setPreAmp(preamp)
+                for (i in 0 until bandCount) {
+                    eq.setAmp(i, currentBands[i])
+                }
+                activeEqualizer = eq
+                player.setEqualizer(eq)
+                binding.btnEqualizer.setColorFilter(ContextCompat.getColor(this, R.color.accent_cyan))
+            }
+        }
+
+        b.switchEqEnabled.isChecked = eqEnabled
+        b.switchEqEnabled.setOnCheckedChangeListener { _, checked ->
+            eqEnabled = checked
+            pushEqualizerToPlayer()
+        }
+
+        // Preamp slider (-20..+20 dB mapped to 0..40)
+        b.seekPreamp.progress = (preamp + 20f).roundToInt().coerceIn(0, 40)
+        b.tvPreampVal.text = String.format(Locale.US, "%+.0f дБ", preamp)
+        b.seekPreamp.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar, progress: Int, fromUser: Boolean) {
+                if (fromUser) {
+                    preamp = (progress - 20).toFloat()
+                    b.tvPreampVal.text = String.format(Locale.US, "%+.0f дБ", preamp)
+                    if (!eqEnabled) {
+                        eqEnabled = true
+                        b.switchEqEnabled.isChecked = true
+                    }
+                    pushEqualizerToPlayer()
+                }
+            }
+
+            override fun onStartTrackingTouch(seekBar: SeekBar) = Unit
+            override fun onStopTrackingTouch(seekBar: SeekBar) = Unit
+        })
+
+        // Build 10 frequency band sliders dynamically
+        for (i in 0 until bandCount) {
+            val freq = MediaPlayer.Equalizer.getBandFrequency(i)
+            val freqLabel = if (freq >= 1000f) {
+                String.format(Locale.US, "%.0f кГц", freq / 1000f)
+            } else {
+                String.format(Locale.US, "%.0f Гц", freq)
+            }
+
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.CENTER_VERTICAL
+                setPadding(0, 4, 0, 4)
+            }
+            val tvFreq = TextView(this).apply {
+                text = freqLabel
+                setTextColor(ContextCompat.getColor(this@PlayerActivity, R.color.text_secondary))
+                textSize = 11f
+                layoutParams = LinearLayout.LayoutParams(
+                    (58 * resources.displayMetrics.density).toInt(),
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                )
+            }
+            val tvDb = TextView(this).apply {
+                text = String.format(Locale.US, "%+.0f", currentBands[i])
+                setTextColor(ContextCompat.getColor(this@PlayerActivity, R.color.text_primary))
+                textSize = 11f
+                gravity = android.view.Gravity.END
+                layoutParams = LinearLayout.LayoutParams(
+                    (36 * resources.displayMetrics.density).toInt(),
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                )
+            }
+            val seek = SeekBar(this).apply {
+                max = 40
+                progress = (currentBands[i] + 20f).roundToInt().coerceIn(0, 40)
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(s: SeekBar, p: Int, fromUser: Boolean) {
+                        if (fromUser) {
+                            currentBands[i] = (p - 20).toFloat()
+                            tvDb.text = String.format(Locale.US, "%+.0f", currentBands[i])
+                            prefs.eqPresetIndex = -1
+                            if (!eqEnabled) {
+                                eqEnabled = true
+                                b.switchEqEnabled.isChecked = true
+                            }
+                            pushEqualizerToPlayer()
+                        }
+                    }
+
+                    override fun onStartTrackingTouch(s: SeekBar) = Unit
+                    override fun onStopTrackingTouch(s: SeekBar) = Unit
+                })
+            }
+
+            bandSeeks.add(seek)
+            bandLabels.add(tvDb)
+            row.addView(tvFreq)
+            row.addView(seek)
+            row.addView(tvDb)
+            b.containerEqBands.addView(row)
+        }
+
+        // Build preset chips
+        for (pIdx in 0 until presetCount) {
+            val presetName = MediaPlayer.Equalizer.getPresetName(pIdx) ?: "Preset $pIdx"
+            val chip = Chip(this).apply {
+                id = View.generateViewId()
+                text = presetName
+                isCheckable = true
+                isChecked = pIdx == prefs.eqPresetIndex
+                setOnClickListener {
+                    val presetEq = MediaPlayer.Equalizer.createFromPreset(pIdx)
+                    prefs.eqPresetIndex = pIdx
+                    eqEnabled = true
+                    b.switchEqEnabled.isChecked = true
+                    preamp = presetEq.preAmp
+                    b.seekPreamp.progress = (preamp + 20f).roundToInt().coerceIn(0, 40)
+                    b.tvPreampVal.text = String.format(Locale.US, "%+.0f дБ", preamp)
+                    for (i in 0 until bandCount) {
+                        val amp = presetEq.getAmp(i)
+                        currentBands[i] = amp
+                        bandSeeks[i].progress = (amp + 20f).roundToInt().coerceIn(0, 40)
+                        bandLabels[i].text = String.format(Locale.US, "%+.0f", amp)
+                    }
+                    pushEqualizerToPlayer()
+                }
+            }
+            b.chipGroupEqPresets.addView(chip)
+        }
+
+        // Live Audio Delay Controls (Bluetooth sync)
+        fun updateAudioDelayLabel() {
+            val ms = player.audioDelay / 1000L
+            b.tvLiveAudioDelay.text = String.format(Locale.US, "Задержка звука (Bluetooth): %+d мс", ms)
+        }
+        updateAudioDelayLabel()
+
+        b.btnAudDelayMinus100.setOnClickListener {
+            player.setAudioDelay(player.audioDelay - 100_000L)
+            updateAudioDelayLabel()
+        }
+        b.btnAudDelayMinus50.setOnClickListener {
+            player.setAudioDelay(player.audioDelay - 50_000L)
+            updateAudioDelayLabel()
+        }
+        b.btnAudDelayReset.setOnClickListener {
+            player.setAudioDelay(0L)
+            updateAudioDelayLabel()
+        }
+        b.btnAudDelayPlus50.setOnClickListener {
+            player.setAudioDelay(player.audioDelay + 50_000L)
+            updateAudioDelayLabel()
+        }
+        b.btnAudDelayPlus100.setOnClickListener {
+            player.setAudioDelay(player.audioDelay + 100_000L)
+            updateAudioDelayLabel()
+        }
+
+        MaterialAlertDialogBuilder(this)
+            .setTitle("🎛 Эквалайзер и звук")
+            .setView(b.root)
+            .setNeutralButton("Сбросить") { _, _ ->
+                eqEnabled = false
+                preamp = 0f
+                prefs.eqPresetIndex = -1
+                for (i in 0 until bandCount) currentBands[i] = 0f
+                pushEqualizerToPlayer()
+            }
+            .setPositiveButton(R.string.close, null)
+            .show()
+    }
+
+    // --- 2. Real-time Video Color Correction, Night Filter & Mirror Flip ---
+
+    private fun applyVideoColorConfig() {
+        VideoFilterHelper.applyToView(binding.videoViewport, colorConfig)
+        if (::zoomPanHelper.isInitialized) {
+            zoomPanHelper.setMirrored(colorConfig.mirrored)
+        }
+        if (colorConfig.isDefault()) {
+            binding.btnVideoFilter.clearColorFilter()
+        } else {
+            binding.btnVideoFilter.setColorFilter(ContextCompat.getColor(this, R.color.accent_cyan))
+        }
+    }
+
+    private fun showVideoFilterDialog() {
+        val b = DialogVideoFilterBinding.inflate(layoutInflater)
+
+        fun syncUiFromConfig() {
+            b.seekFilterBrightness.progress = ((colorConfig.brightness + 0.4f) * 100f).roundToInt().coerceIn(0, 80)
+            b.tvFilterBrightness.text = "Яркость: ${(colorConfig.brightness * 100f).roundToInt()}%"
+
+            b.seekFilterContrast.progress = ((colorConfig.contrast - 0.5f) * 100f).roundToInt().coerceIn(0, 150)
+            b.tvFilterContrast.text = "Контраст: ${(colorConfig.contrast * 100f).roundToInt()}%"
+
+            b.seekFilterSaturation.progress = (colorConfig.saturation * 100f).roundToInt().coerceIn(0, 200)
+            b.tvFilterSaturation.text = "Насыщенность: ${(colorConfig.saturation * 100f).roundToInt()}%"
+
+            b.seekFilterWarmth.progress = (colorConfig.warmth * 100f).roundToInt().coerceIn(0, 100)
+            b.tvFilterWarmth.text = "Тёплый ночной фильтр (защита глаз): ${(colorConfig.warmth * 100f).roundToInt()}%"
+
+            b.switchMirrorVideo.isChecked = colorConfig.mirrored
+        }
+        syncUiFromConfig()
+
+        fun applyPreset(preset: VideoColorConfig) {
+            colorConfig = preset.copy(mirrored = colorConfig.mirrored)
+            syncUiFromConfig()
+            applyVideoColorConfig()
+        }
+
+        b.btnPresetStandard.setOnClickListener { applyPreset(VideoColorConfig.STANDARD) }
+        b.btnPresetDarkBoost.setOnClickListener { applyPreset(VideoColorConfig.DARK_SCENES_BOOST) }
+        b.btnPresetCinema.setOnClickListener { applyPreset(VideoColorConfig.CINEMA_VIVID) }
+        b.btnPresetNight.setOnClickListener { applyPreset(VideoColorConfig.NIGHT_WARM) }
+        b.btnPresetNoir.setOnClickListener { applyPreset(VideoColorConfig.NOIR_BW) }
+
+        b.seekFilterBrightness.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(s: SeekBar, p: Int, fromUser: Boolean) {
+                if (fromUser) {
+                    colorConfig = colorConfig.copy(brightness = (p / 100f) - 0.4f)
+                    b.tvFilterBrightness.text = "Яркость: ${(colorConfig.brightness * 100f).roundToInt()}%"
+                    applyVideoColorConfig()
+                }
+            }
+
+            override fun onStartTrackingTouch(s: SeekBar) = Unit
+            override fun onStopTrackingTouch(s: SeekBar) = Unit
+        })
+
+        b.seekFilterContrast.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(s: SeekBar, p: Int, fromUser: Boolean) {
+                if (fromUser) {
+                    colorConfig = colorConfig.copy(contrast = 0.5f + (p / 100f))
+                    b.tvFilterContrast.text = "Контраст: ${(colorConfig.contrast * 100f).roundToInt()}%"
+                    applyVideoColorConfig()
+                }
+            }
+
+            override fun onStartTrackingTouch(s: SeekBar) = Unit
+            override fun onStopTrackingTouch(s: SeekBar) = Unit
+        })
+
+        b.seekFilterSaturation.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(s: SeekBar, p: Int, fromUser: Boolean) {
+                if (fromUser) {
+                    colorConfig = colorConfig.copy(saturation = p / 100f)
+                    b.tvFilterSaturation.text = "Насыщенность: ${(colorConfig.saturation * 100f).roundToInt()}%"
+                    applyVideoColorConfig()
+                }
+            }
+
+            override fun onStartTrackingTouch(s: SeekBar) = Unit
+            override fun onStopTrackingTouch(s: SeekBar) = Unit
+        })
+
+        b.seekFilterWarmth.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(s: SeekBar, p: Int, fromUser: Boolean) {
+                if (fromUser) {
+                    colorConfig = colorConfig.copy(warmth = p / 100f)
+                    b.tvFilterWarmth.text = "Тёплый ночной фильтр (защита глаз): $p%"
+                    applyVideoColorConfig()
+                }
+            }
+
+            override fun onStartTrackingTouch(s: SeekBar) = Unit
+            override fun onStopTrackingTouch(s: SeekBar) = Unit
+        })
+
+        b.switchMirrorVideo.setOnCheckedChangeListener { _, checked ->
+            colorConfig = colorConfig.copy(mirrored = checked)
+            applyVideoColorConfig()
+        }
+
+        MaterialAlertDialogBuilder(this)
+            .setTitle("🎨 Цвет, ночной режим и зеркало")
+            .setView(b.root)
+            .setNeutralButton("Сбросить") { _, _ ->
+                colorConfig = VideoColorConfig.STANDARD
+                applyVideoColorConfig()
+            }
+            .setPositiveButton(R.string.close, null)
+            .show()
+    }
+
+    // --- 3. A-B Segment Loop ---
+
+    private fun toggleAbLoopPoint() {
+        val player = mediaPlayer ?: return
+        val now = player.time.coerceAtLeast(0L)
+        when {
+            abLoopStartMs < 0L -> {
+                abLoopStartMs = now
+                abLoopEndMs = -1L
+                updateAbLoopBadge()
+                showOsd(R.drawable.ic_ab_loop, "Точка A: ${FormatUtils.formatDuration(now)}", secondary = "Выберите точку B в меню")
+            }
+
+            abLoopEndMs < 0L -> {
+                if (now <= abLoopStartMs + 500L) {
+                    Toast.makeText(this, "Точка B должна быть позже точки A", Toast.LENGTH_SHORT).show()
+                    return
+                }
+                abLoopEndMs = now
+                updateAbLoopBadge()
+                player.setTime(abLoopStartMs, false)
+                showOsd(
+                    R.drawable.ic_ab_loop,
+                    "A–B повтор активен",
+                    secondary = "${FormatUtils.formatDuration(abLoopStartMs)} → ${FormatUtils.formatDuration(abLoopEndMs)}"
+                )
+            }
+
+            else -> {
+                clearAbLoop()
+                showOsd(R.drawable.ic_ab_loop, "A–B повтор выключен")
+            }
+        }
+    }
+
+    private fun clearAbLoop() {
+        abLoopStartMs = -1L
+        abLoopEndMs = -1L
+        updateAbLoopBadge()
+    }
+
+    private fun updateAbLoopBadge() {
+        when {
+            abLoopStartMs < 0L -> binding.tvAbLoopBadge.visibility = View.GONE
+            abLoopEndMs < 0L -> {
+                binding.tvAbLoopBadge.text = "🔁 Точка A: ${FormatUtils.formatDuration(abLoopStartMs)} → …  ✕"
+                binding.tvAbLoopBadge.visibility = View.VISIBLE
+            }
+
+            else -> {
+                binding.tvAbLoopBadge.text =
+                    "🔁 A–B: ${FormatUtils.formatDuration(abLoopStartMs)} → ${FormatUtils.formatDuration(abLoopEndMs)}  ✕"
+                binding.tvAbLoopBadge.visibility = View.VISIBLE
+            }
+        }
+    }
+
+    // --- 4. Video Bookmarks / Film Review Timecodes ---
+
+    private fun showBookmarksDialog() {
+        val player = mediaPlayer ?: return
+        if (currentUriString.isBlank()) return
+        val b = DialogBookmarksBinding.inflate(layoutInflater)
+        val nowMs = player.time.coerceAtLeast(0L)
+        b.tvBookmarkCurrentTime.text = "Текущая позиция: ${FormatUtils.formatDuration(nowMs)}"
+
+        val dialog = MaterialAlertDialogBuilder(this)
+            .setTitle("🔖 Закладки и таймкоды")
+            .setView(b.root)
+            .setNeutralButton("Скопировать таймкоды") { _, _ ->
+                val list = prefs.getBookmarks(currentUriString)
+                if (list.isEmpty()) {
+                    Toast.makeText(this, "Нет закладок для копирования", Toast.LENGTH_SHORT).show()
+                } else {
+                    val text = buildString {
+                        appendLine(currentTitle)
+                        for (bm in list) {
+                            val label = bm.note.ifBlank { "Момент" }
+                            appendLine("${FormatUtils.formatDuration(bm.timeMs)} — $label")
+                        }
+                    }.trim()
+                    val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    cm.setPrimaryClip(ClipData.newPlainText("ALEXVID Timecodes", text))
+                    Toast.makeText(this, "Таймкоды скопированы в буфер обмена!", Toast.LENGTH_SHORT).show()
+                }
+            }
+            .setPositiveButton(R.string.close, null)
+            .create()
+
+        fun renderList() {
+            b.containerBookmarks.removeAllViews()
+            val list = prefs.getBookmarks(currentUriString)
+            b.tvNoBookmarks.visibility = if (list.isEmpty()) View.VISIBLE else View.GONE
+            for (bm in list) {
+                val row = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = android.view.Gravity.CENTER_VERTICAL
+                    setPadding(8, 10, 8, 10)
+                    isClickable = true
+                    isFocusable = true
+                    setOnClickListener {
+                        player.setTime(bm.timeMs, false)
+                        dialog.dismiss()
+                        showOsd(R.drawable.ic_bookmark_add, FormatUtils.formatDuration(bm.timeMs), secondary = bm.note.ifBlank { null })
+                    }
+                }
+                val tvTime = TextView(this).apply {
+                    text = FormatUtils.formatDuration(bm.timeMs)
+                    setTextColor(ContextCompat.getColor(this@PlayerActivity, R.color.accent_cyan))
+                    textSize = 13f
+                    setTypeface(typeface, android.graphics.Typeface.BOLD)
+                    setPadding(0, 0, 16, 0)
+                }
+                val tvNote = TextView(this).apply {
+                    text = bm.note.ifBlank { "Закладка" }
+                    setTextColor(ContextCompat.getColor(this@PlayerActivity, R.color.text_primary))
+                    textSize = 14f
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                }
+                val btnDel = ImageButton(this).apply {
+                    setImageResource(R.drawable.ic_delete)
+                    background = null
+                    setColorFilter(ContextCompat.getColor(this@PlayerActivity, R.color.text_secondary))
+                    setOnClickListener {
+                        prefs.removeBookmark(currentUriString, bm.id)
+                        renderList()
+                    }
+                }
+                row.addView(tvTime)
+                row.addView(tvNote)
+                row.addView(btnDel)
+                b.containerBookmarks.addView(row)
+            }
+        }
+        renderList()
+
+        b.btnAddBookmark.setOnClickListener {
+            val note = b.etBookmarkNote.text?.toString().orEmpty().trim()
+            val t = player.time.coerceAtLeast(0L)
+            prefs.addBookmark(currentUriString, t, note)
+            b.etBookmarkNote.setText("")
+            renderList()
+            Toast.makeText(this, "Закладка сохранена (${FormatUtils.formatDuration(t)})", Toast.LENGTH_SHORT).show()
+        }
+
+        dialog.show()
+    }
+
+    // --- 5. Stats for Nerds / Media Inspector ---
+
+    private fun showMediaInfoDialog() {
+        val player = mediaPlayer ?: return
+        val vt = player.currentVideoTrack
+        val media = player.media
+        val stats = media?.stats
+        val fps = getVideoFps()
+
+        val sb = StringBuilder()
+        sb.appendLine("Файл / Поток: $currentTitle")
+        sb.appendLine("Тип: ${if (isOnlineStream) "Онлайн-поток (${FormatUtils.detectProtocolBadge(currentUriString)})" else "Локальный файл"}")
+        sb.appendLine("Длительность: ${FormatUtils.formatDuration(player.length)}")
+        sb.appendLine()
+        sb.appendLine("— ВИДЕО —")
+        if (vt != null) {
+            sb.appendLine("Разрешение: ${vt.width} × ${vt.height}")
+            sb.appendLine("Частота кадров: ${String.format(Locale.US, "%.2f", fps)} fps")
+            sb.appendLine("Кодек: ${vt.codec ?: vt.originalCodec ?: "Неизвестно"}")
+            if (vt.bitrate > 0) {
+                sb.appendLine("Битрейт: ${vt.bitrate / 1000} Кбит/с")
+            }
+        } else {
+            sb.appendLine("Нет активной видеодорожки")
+        }
+
+        sb.appendLine()
+        sb.appendLine("— АУДИО И СУБТИТРЫ —")
+        val audioCount = (player.audioTracks?.count { it.id != -1 }) ?: 0
+        val subCount = (player.spuTracks?.count { it.id != -1 }) ?: 0
+        sb.appendLine("Аудиодорожек: $audioCount")
+        sb.appendLine("Дорожек субтитров: $subCount")
+        sb.appendLine("Громкость / Буст: $softwareVolumeBoost%")
+        sb.appendLine("Эквалайзер: ${if (prefs.eqEnabled) "Включён" else "Выключен"}")
+
+        if (media != null) {
+            val trackCount = media.trackCount
+            for (i in 0 until trackCount) {
+                val tr = media.getTrack(i)
+                if (tr is IMedia.AudioTrack) {
+                    sb.appendLine("Аудиокодек: ${tr.codec ?: tr.originalCodec ?: "?"} • ${tr.channels} кан. • ${tr.rate} Гц")
+                    break
+                }
+            }
+        }
+
+        if (stats != null) {
+            sb.appendLine()
+            sb.appendLine("— СТАТИСТИКА ДЕКОДЕРА —")
+            sb.appendLine("Отображено кадров: ${stats.displayedPictures}")
+            sb.appendLine("Пропущено кадров: ${stats.lostPictures}")
+            sb.appendLine("Прочитано данных: ${FormatUtils.formatSize(stats.readBytes.toLong())}")
+        }
+        media?.release()
+
+        MaterialAlertDialogBuilder(this)
+            .setTitle("📊 Информация о видео")
+            .setMessage(sb.toString().trim())
+            .setPositiveButton(R.string.close, null)
+            .show()
+    }
+
     // --- Dialogs: Subtitles, Audio, Speed, Sleep Timer ---
 
     private fun showSubtitlesDialog() {
@@ -1404,9 +2029,11 @@ class PlayerActivity : AppCompatActivity() {
             setControlsVisible(false)
             binding.layoutReviewBar.visibility = View.GONE
             binding.tvZoomStatusBadge.visibility = View.GONE
+            binding.tvAbLoopBadge.visibility = View.GONE
             binding.btnUnlock.visibility = View.GONE
         } else {
             setupImmersiveSystemUi()
+            updateAbLoopBadge()
         }
     }
 
@@ -1432,6 +2059,7 @@ class PlayerActivity : AppCompatActivity() {
 
     override fun onPause() {
         super.onPause()
+        handler.removeCallbacks(clockUpdateRunnable)
         stopFrameAutoRepeat()
         saveCurrentProgress()
         val inPip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode
