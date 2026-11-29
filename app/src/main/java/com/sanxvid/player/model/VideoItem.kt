@@ -1,4 +1,4 @@
-package com.alexvid.player.model
+package com.sanxvid.player.model
 
 import android.net.Uri
 import java.util.Locale

@@ -1,14 +1,14 @@
-package com.alexvid.player.ui
+package com.sanxvid.player.ui
 
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import androidx.recyclerview.widget.RecyclerView
-import com.alexvid.player.R
-import com.alexvid.player.data.PlayerPreferences
-import com.alexvid.player.databinding.ItemVideoBinding
-import com.alexvid.player.model.FormatUtils
-import com.alexvid.player.model.LocalVideo
+import com.sanxvid.player.R
+import com.sanxvid.player.data.PlayerPreferences
+import com.sanxvid.player.databinding.ItemVideoBinding
+import com.sanxvid.player.model.FormatUtils
+import com.sanxvid.player.model.LocalVideo
 import com.bumptech.glide.Glide
 import com.bumptech.glide.load.resource.drawable.DrawableTransitionOptions
 

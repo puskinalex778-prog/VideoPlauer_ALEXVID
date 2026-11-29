@@ -1,4 +1,4 @@
-package com.alexvid.player.data
+package com.sanxvid.player.data
 
 import android.content.Context
 import com.bumptech.glide.Glide

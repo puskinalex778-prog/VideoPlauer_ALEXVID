@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">ALEXVID</string>
+    <string name="app_name">SANXVID</string>
     <string name="app_subtitle">Универсальный видеоплеер</string>
 
     <!-- Tabs -->
@@ -24,7 +24,7 @@
 
     <!-- Online Stream -->
     <string name="online_title">Воспроизведение онлайн-потока</string>
-    <string name="online_desc">Вставьте прямую ссылку на видео или поток: HLS (.m3u8), MPEG-DASH (.mpd), MP4/MKV, RTSP, RTMP или откройте ссылку из браузера / Telegram через «Поделиться → ALEXVID».</string>
+    <string name="online_desc">Вставьте прямую ссылку на видео или поток: HLS (.m3u8), MPEG-DASH (.mpd), MP4/MKV, RTSP, RTMP или откройте ссылку из браузера / Telegram через «Поделиться → SANXVID».</string>
     <string name="stream_url_hint">https://example.com/stream.m3u8</string>
     <string name="stream_name_hint">Название (необязательно)</string>
     <string name="btn_paste">Вставить</string>
@@ -89,20 +89,20 @@
     <string name="scale_original">Оригинал</string>
 
     <!-- Settings -->
-    <string name="settings_title">Настройки ALEXVID</string>
+    <string name="settings_title">Настройки SANXVID</string>
     <string name="hw_decoding_title">Аппаратное декодирование</string>
     <string name="hw_auto">Авто (рекомендуется)</string>
     <string name="hw_full">Полное аппаратное</string>
     <string name="hw_disabled">Программное (FFmpeg)</string>
     <string name="gestures_guide_title">Управление жестами в плеере</string>
-    <string name="gestures_guide_text">• Свайп слева вверх/вниз — яркость\n• Свайп справа вверх/вниз — громкость (до 200%)\n• Свайп влево/вправо — перемотка\n• Двойной тап слева/справа — −10с / +10с\n• Двойной тап по центру — пауза/пуск\n• Удержание на экране — 2.0x скорость\n• Щипок двумя пальцами — масштаб (Вписать/Заполнить)\n\nРежим Зума и Обзора (кнопка 🔍):\n• Отключает обычные жесты плеера\n• Щипок двумя пальцами — плавный зум до 8.0x в нужную область\n• Перетаскивание одним пальцем — смещение к любой детали кадра\n• Двойной тап — быстрый зум 3.0x в точку / сброс\n• Кнопки ⏮/⏭ — покадровый просмотр (зажатие листает подряд)\n• Кнопка 📷 — скриншот видимой области в альбом Галереи ALEXVID (долгое нажатие — весь кадр)</string>
+    <string name="gestures_guide_text">• Свайп слева вверх/вниз — яркость\n• Свайп справа вверх/вниз — громкость (до 200%)\n• Свайп влево/вправо — перемотка\n• Двойной тап слева/справа — −10с / +10с\n• Двойной тап по центру — пауза/пуск\n• Удержание на экране — 2.0x скорость\n• Щипок двумя пальцами — масштаб (Вписать/Заполнить)\n\nРежим Зума и Обзора (кнопка 🔍):\n• Полностью отключает обычные жесты плеера (не пересекаются!)\n• Щипок двумя пальцами — плавный зум до 12.0x + одновременное смещение\n• Перетаскивание одним пальцем — смещение к любой детали (лицо, текст, фон)\n• Интерактивная мини-карта в углу — показывает зону зума, можно двигать пальцем\n• Двойной тап — плавный цикл 3.0x → 6.0x → 1.0x в точку касания\n• Покадровый просмотр: −1с / −5к / −1к / +1к / +5к / +1с (зажатие листает подряд), слоумо и «☀ Тени»\n• Кнопка 📷 — снимок видимой области в нативном разрешении в альбом Галереи SANXVID + мгновенное превью («Открыть» / «Поделиться»); долгое нажатие — весь кадр</string>
 
     <!-- Zoom, Frame-by-Frame & Screenshot -->
     <string name="zoom_mode_on">Режим зума включён (жесты плеера отключены)</string>
     <string name="zoom_mode_off">Режим зума выключен</string>
     <string name="frame_mode_on">Покадровый просмотр</string>
-    <string name="screenshot_saved">Скриншот сохранён в альбом ALEXVID</string>
-    <string name="screenshot_zoom_saved">Скриншот области (%1$s) сохранён в альбом ALEXVID</string>
+    <string name="screenshot_saved">Скриншот сохранён в альбом SANXVID</string>
+    <string name="screenshot_zoom_saved">Скриншот области (%1$s) сохранён в альбом SANXVID</string>
     <string name="screenshot_error">Не удалось сделать скриншот</string>
     <string name="screenshot_permission_needed">Разрешите доступ к хранилищу для сохранения скриншота</string>
 </resources>

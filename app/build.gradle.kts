@@ -4,15 +4,15 @@ plugins {
 }
 
 android {
-    namespace = "com.alexvid.player"
+    namespace = "com.sanxvid.player"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.alexvid.player"
+        applicationId = "com.sanxvid.player"
         minSdk = 24
         targetSdk = 35
-        versionCode = 5
-        versionName = "2.0.0"
+        versionCode = 1
+        versionName = "1.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

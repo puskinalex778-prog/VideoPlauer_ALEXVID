@@ -1,4 +1,4 @@
-package com.alexvid.player.ui
+package com.sanxvid.player.ui
 
 import android.os.Bundle
 import android.text.Editable
@@ -12,14 +12,14 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
-import com.alexvid.player.R
-import com.alexvid.player.data.IptvChannel
-import com.alexvid.player.data.M3uParser
-import com.alexvid.player.data.PlayerPreferences
-import com.alexvid.player.databinding.ActivityIptvBinding
-import com.alexvid.player.databinding.ItemIptvChannelBinding
-import com.alexvid.player.model.FormatUtils
-import com.alexvid.player.player.PlayerActivity
+import com.sanxvid.player.R
+import com.sanxvid.player.data.IptvChannel
+import com.sanxvid.player.data.M3uParser
+import com.sanxvid.player.data.PlayerPreferences
+import com.sanxvid.player.databinding.ActivityIptvBinding
+import com.sanxvid.player.databinding.ItemIptvChannelBinding
+import com.sanxvid.player.model.FormatUtils
+import com.sanxvid.player.player.PlayerActivity
 import com.bumptech.glide.Glide
 import com.google.android.material.chip.Chip
 import kotlinx.coroutines.Dispatchers

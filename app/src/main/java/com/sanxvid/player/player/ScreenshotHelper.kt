@@ -1,4 +1,4 @@
-package com.alexvid.player.player
+package com.sanxvid.player.player
 
 import android.content.ContentValues
 import android.content.Context
@@ -9,12 +9,14 @@ import android.graphics.ColorMatrixColorFilter
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.media.MediaScannerConnection
+import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import android.view.TextureView
 import android.view.View
 import android.view.ViewGroup
+import androidx.core.content.FileProvider
 import java.io.File
 import java.io.FileOutputStream
 import java.text.SimpleDateFormat
@@ -24,10 +26,16 @@ import kotlin.math.roundToInt
 
 object ScreenshotHelper {
 
+    private const val ALBUM_NAME = "SANXVID"
+
     data class CaptureResult(
         val success: Boolean,
         val fileName: String = "",
+        val savedUri: Uri? = null,
+        val width: Int = 0,
+        val height: Int = 0,
         val croppedRegion: Boolean = false,
+        val previewBitmap: Bitmap? = null,
         val error: String? = null
     )
 
@@ -43,7 +51,8 @@ object ScreenshotHelper {
     }
 
     /**
-     * Captures the video frame from VLCVideoLayout's TextureView.
+     * Captures the video frame directly from VLCVideoLayout's GPU TextureView at full native video
+     * resolution (up to 4K) so zoomed screenshots of small faces/text stay razor-sharp even in portrait!
      * When zoomed in (scale > 1.01) and cropToVisibleViewport = true, renders exactly
      * the zoomed & panned area currently visible on screen without any UI controls.
      */
@@ -54,10 +63,15 @@ object ScreenshotHelper {
         translationX: Float,
         translationY: Float,
         cropToVisibleViewport: Boolean,
-        colorConfig: VideoColorConfig = VideoColorConfig.STANDARD
+        colorConfig: VideoColorConfig = VideoColorConfig.STANDARD,
+        nativeVideoWidth: Int = 0,
+        nativeVideoHeight: Int = 0
     ): Pair<Bitmap?, Boolean> {
         val textureView = findTextureView(vlcLayout) ?: return null to false
-        val rawBitmap = textureView.bitmap ?: return null to false
+
+        // Capture at native video resolution whenever known (clamped safely to 4K max to avoid OOM)
+        val rawBitmap = captureBestResolutionBitmap(textureView, nativeVideoWidth, nativeVideoHeight)
+            ?: return null to false
 
         if (!cropToVisibleViewport || scale <= 1.01f) {
             if (colorConfig.isDefault()) {
@@ -101,9 +115,10 @@ object ScreenshotHelper {
             cur = cur.parent as? View
         }
 
-        // Output size matches viewport aspect ratio at crisp high resolution
-        val outMaxDim = maxOf(viewportW, viewportH).coerceAtMost(2160)
-        val outScale = outMaxDim.toFloat() / maxOf(viewportW, viewportH).toFloat()
+        // Preserve crisp high-res output (at least 1920px long side if native supports it, capped at 2160px)
+        val viewportLong = maxOf(viewportW, viewportH)
+        val desiredLong = maxOf(viewportLong, 1920).coerceAtMost(2160)
+        val outScale = desiredLong.toFloat() / viewportLong.toFloat()
         val outW = (viewportW * outScale).roundToInt().coerceAtLeast(1)
         val outH = (viewportH * outScale).roundToInt().coerceAtLeast(1)
 
@@ -116,7 +131,7 @@ object ScreenshotHelper {
         val effectiveScaleX = if (colorConfig.mirrored) -scale else scale
 
         val matrix = Matrix().apply {
-            // Map rawBitmap pixels -> textureView view coordinates
+            // Map native-res rawBitmap pixels -> textureView view coordinates
             postScale(texW / rawBitmap.width.toFloat(), texH / rawBitmap.height.toFloat())
             // Position textureView inside vlcLayout
             postTranslate(offsetX, offsetY)
@@ -124,7 +139,7 @@ object ScreenshotHelper {
             postScale(effectiveScaleX, scale, pivotX, pivotY)
             // Apply vlcLayout translation (pan)
             postTranslate(translationX, translationY)
-            // Apply output scale if viewport was capped
+            // Scale into high-res output canvas
             if (outScale != 1f) {
                 postScale(outScale, outScale)
             }
@@ -141,8 +156,26 @@ object ScreenshotHelper {
         return result to true
     }
 
+    private fun captureBestResolutionBitmap(
+        textureView: TextureView,
+        nativeW: Int,
+        nativeH: Int
+    ): Bitmap? {
+        if (nativeW > 64 && nativeH > 64) {
+            val maxLong = 3840
+            val longSide = maxOf(nativeW, nativeH)
+            val capScale = if (longSide > maxLong) maxLong.toFloat() / longSide.toFloat() else 1f
+            val capW = (nativeW * capScale).roundToInt().coerceAtLeast(64)
+            val capH = (nativeH * capScale).roundToInt().coerceAtLeast(64)
+            val nativeBmp = runCatching { textureView.getBitmap(capW, capH) }.getOrNull()
+            if (nativeBmp != null) return nativeBmp
+        }
+        return runCatching { textureView.bitmap }.getOrNull()
+    }
+
     /**
-     * Saves PNG or JPEG screenshot into device Gallery album "Pictures/ALEXVID".
+     * Saves PNG or JPEG screenshot into device Gallery album "Pictures/SANXVID"
+     * and returns both the Gallery Uri and a compact preview Bitmap for instant 1-tap share/open.
      */
     fun saveBitmapToGallery(
         context: Context,
@@ -154,18 +187,29 @@ object ScreenshotHelper {
         val ext = if (isJpeg) "jpg" else "png"
         val mime = if (isJpeg) "image/jpeg" else "image/png"
         val compressFormat = if (isJpeg) Bitmap.CompressFormat.JPEG else Bitmap.CompressFormat.PNG
-        val quality = if (isJpeg) 94 else 100
+        val quality = if (isJpeg) 95 else 100
 
         val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US).format(Date())
         val suffix = if (isCroppedRegion) "_zoom" else ""
-        val fileName = "ALEXVID_${timestamp}${suffix}.$ext"
+        val fileName = "${ALBUM_NAME}_${timestamp}${suffix}.$ext"
+        val outW = bitmap.width
+        val outH = bitmap.height
+
+        // Create compact thumbnail for instant floating preview toast before recycling full bitmap
+        val previewThumb = runCatching {
+            val maxThumb = 240f
+            val ratio = (maxThumb / maxOf(outW, outH).coerceAtLeast(1)).coerceAtMost(1f)
+            val tw = (outW * ratio).roundToInt().coerceAtLeast(1)
+            val th = (outH * ratio).roundToInt().coerceAtLeast(1)
+            Bitmap.createScaledBitmap(bitmap, tw, th, true)
+        }.getOrNull()
 
         return try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 val values = ContentValues().apply {
                     put(MediaStore.Images.Media.DISPLAY_NAME, fileName)
                     put(MediaStore.Images.Media.MIME_TYPE, mime)
-                    put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/ALEXVID")
+                    put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/$ALBUM_NAME")
                     put(MediaStore.Images.Media.IS_PENDING, 1)
                 }
                 val resolver = context.contentResolver
@@ -181,11 +225,19 @@ object ScreenshotHelper {
                 values.clear()
                 values.put(MediaStore.Images.Media.IS_PENDING, 0)
                 resolver.update(uri, values, null, null)
-                CaptureResult(true, fileName = fileName, croppedRegion = isCroppedRegion)
+                CaptureResult(
+                    success = true,
+                    fileName = fileName,
+                    savedUri = uri,
+                    width = outW,
+                    height = outH,
+                    croppedRegion = isCroppedRegion,
+                    previewBitmap = previewThumb
+                )
             } else {
                 @Suppress("DEPRECATION")
                 val picturesDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES)
-                val albumDir = File(picturesDir, "ALEXVID").apply { mkdirs() }
+                val albumDir = File(picturesDir, ALBUM_NAME).apply { mkdirs() }
                 val outFile = File(albumDir, fileName)
                 FileOutputStream(outFile).use { out ->
                     if (!bitmap.compress(compressFormat, quality, out)) {
@@ -198,9 +250,21 @@ object ScreenshotHelper {
                     arrayOf(mime),
                     null
                 )
-                CaptureResult(true, fileName = fileName, croppedRegion = isCroppedRegion)
+                val shareUri = runCatching {
+                    FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", outFile)
+                }.getOrNull()
+                CaptureResult(
+                    success = true,
+                    fileName = fileName,
+                    savedUri = shareUri,
+                    width = outW,
+                    height = outH,
+                    croppedRegion = isCroppedRegion,
+                    previewBitmap = previewThumb
+                )
             }
         } catch (e: Exception) {
+            previewThumb?.recycle()
             CaptureResult(false, error = e.localizedMessage)
         } finally {
             if (!bitmap.isRecycled) {

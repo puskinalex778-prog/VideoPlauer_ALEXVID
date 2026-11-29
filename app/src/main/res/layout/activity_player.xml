@@ -7,7 +7,7 @@
     android:background="@color/black"
     android:keepScreenOn="true">
 
-    <!-- Clipped Video Viewport (supports smooth up to 8x zoom & pan) -->
+    <!-- Clipped Video Viewport (supports smooth up to 12x zoom & pan) -->
     <FrameLayout
         android:id="@+id/videoViewport"
         android:layout_width="match_parent"
@@ -15,7 +15,7 @@
         android:clipChildren="true"
         android:clipToPadding="true">
 
-        <!-- LibVLC Video & Subtitle Surface (TextureView mode for zoom/pan & clean screenshots) -->
+        <!-- LibVLC Video & Subtitle Surface (TextureView mode for zoom/pan & native-res screenshots) -->
         <org.videolan.libvlc.util.VLCVideoLayout
             android:id="@+id/vlcVideoLayout"
             android:layout_width="match_parent"
@@ -37,6 +37,107 @@
         android:alpha="0"
         android:background="@color/white"
         android:visibility="gone" />
+
+    <!-- Interactive Zoom Mini-Map Navigator (visible when zoomed > 1.15x) -->
+    <com.sanxvid.player.player.ZoomMinimapView
+        android:id="@+id/zoomMinimap"
+        android:layout_width="118dp"
+        android:layout_height="68dp"
+        android:layout_gravity="top|end"
+        android:layout_marginTop="16dp"
+        android:layout_marginEnd="14dp"
+        android:visibility="gone" />
+
+    <!-- Floating Screenshot Saved Preview Card (1-tap Open / Share) -->
+    <com.google.android.material.card.MaterialCardView
+        android:id="@+id/cardScreenshotPreview"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|start"
+        android:layout_marginStart="14dp"
+        android:layout_marginTop="16dp"
+        android:visibility="gone"
+        app:cardBackgroundColor="@color/player_osd_bg"
+        app:cardCornerRadius="14dp"
+        app:cardElevation="6dp"
+        app:strokeColor="@color/accent_cyan"
+        app:strokeWidth="1dp">
+
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:padding="8dp">
+
+            <ImageView
+                android:id="@+id/ivScreenshotThumb"
+                android:layout_width="76dp"
+                android:layout_height="48dp"
+                android:background="@color/black"
+                android:contentDescription="@null"
+                android:scaleType="centerCrop" />
+
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="10dp"
+                android:orientation="vertical">
+
+                <TextView
+                    android:id="@+id/tvScreenshotTitle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Скриншот в SANXVID"
+                    android:textColor="@color/white"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/tvScreenshotMeta"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="1920×1080 • 4.0x"
+                    android:textColor="@color/accent_cyan"
+                    android:textSize="11sp" />
+
+                <LinearLayout
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:id="@+id/btnScreenshotOpen"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:background="@drawable/bg_badge"
+                        android:paddingHorizontal="8dp"
+                        android:paddingVertical="3dp"
+                        android:text="Открыть"
+                        android:textColor="@color/white"
+                        android:textSize="11sp"
+                        android:textStyle="bold" />
+
+                    <Space
+                        android:layout_width="6dp"
+                        android:layout_height="1dp" />
+
+                    <TextView
+                        android:id="@+id/btnScreenshotShare"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:background="@drawable/bg_badge"
+                        android:paddingHorizontal="8dp"
+                        android:paddingVertical="3dp"
+                        android:text="Поделиться"
+                        android:textColor="@color/accent_cyan"
+                        android:textSize="11sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+            </LinearLayout>
+        </LinearLayout>
+    </com.google.android.material.card.MaterialCardView>
 
     <!-- Buffering / Loading Indicator -->
     <LinearLayout
@@ -150,7 +251,7 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="top|center_horizontal"
-        android:layout_marginTop="18dp"
+        android:layout_marginTop="16dp"
         android:background="@drawable/bg_osd_pill"
         android:paddingHorizontal="16dp"
         android:paddingVertical="6dp"
@@ -166,7 +267,7 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="top|center_horizontal"
-        android:layout_marginTop="56dp"
+        android:layout_marginTop="54dp"
         android:background="@drawable/bg_osd_pill"
         android:clickable="true"
         android:focusable="true"
@@ -295,7 +396,7 @@
                     android:layout_height="wrap_content"
                     android:ellipsize="end"
                     android:maxLines="1"
-                    android:text="ALEXVID"
+                    android:text="SANXVID"
                     android:textColor="@color/white"
                     android:textSize="16sp"
                     android:textStyle="bold" />
@@ -611,14 +712,14 @@
         android:layout_height="wrap_content"
         android:layout_gravity="bottom"
         android:layout_marginHorizontal="10dp"
-        android:layout_marginBottom="12dp"
+        android:layout_marginBottom="10dp"
         android:background="@drawable/bg_osd_pill"
         android:orientation="vertical"
         android:paddingHorizontal="12dp"
-        android:paddingVertical="10dp"
+        android:paddingVertical="9dp"
         android:visibility="gone">
 
-        <!-- Row 1: Mode Title, Timecode (ms) + FPS, Zoom Controls, Screenshot, Close -->
+        <!-- Row 1: Frame Counter + Timecode (ms) + FPS, Zoom Controls, Bookmark, Screenshot, Close -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -632,9 +733,9 @@
                 android:layout_weight="1"
                 android:ellipsize="end"
                 android:maxLines="1"
-                android:text="00:00.000 • 24 fps"
+                android:text="#0 • 00:00.000 • 24 fps"
                 android:textColor="@color/accent_cyan"
-                android:textSize="12sp"
+                android:textSize="11sp"
                 android:textStyle="bold" />
 
             <!-- Zoom quick controls -->
@@ -647,54 +748,63 @@
 
                 <TextView
                     android:id="@+id/btnZoomOut"
-                    android:layout_width="32dp"
-                    android:layout_height="32dp"
+                    android:layout_width="30dp"
+                    android:layout_height="30dp"
                     android:background="@drawable/bg_badge"
                     android:gravity="center"
                     android:text="−"
                     android:textColor="@color/white"
-                    android:textSize="18sp"
+                    android:textSize="17sp"
                     android:textStyle="bold" />
 
                 <TextView
                     android:id="@+id/btnZoomReset"
                     android:layout_width="wrap_content"
-                    android:layout_height="32dp"
+                    android:layout_height="30dp"
                     android:layout_marginHorizontal="4dp"
                     android:background="@drawable/bg_badge"
                     android:gravity="center"
-                    android:paddingHorizontal="8dp"
+                    android:paddingHorizontal="7dp"
                     android:text="1.0x"
                     android:textColor="@color/accent_cyan"
-                    android:textSize="12sp"
+                    android:textSize="11sp"
                     android:textStyle="bold" />
 
                 <TextView
                     android:id="@+id/btnZoomIn"
-                    android:layout_width="32dp"
-                    android:layout_height="32dp"
+                    android:layout_width="30dp"
+                    android:layout_height="30dp"
                     android:background="@drawable/bg_badge"
                     android:gravity="center"
                     android:text="+"
                     android:textColor="@color/white"
-                    android:textSize="18sp"
+                    android:textSize="17sp"
                     android:textStyle="bold" />
             </LinearLayout>
 
             <ImageButton
                 android:id="@+id/btnReviewToggleZoom"
-                android:layout_width="36dp"
-                android:layout_height="36dp"
-                android:layout_marginStart="6dp"
+                android:layout_width="34dp"
+                android:layout_height="34dp"
+                android:layout_marginStart="4dp"
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:contentDescription="Toggle Zoom Mode"
                 android:src="@drawable/ic_zoom_in" />
 
             <ImageButton
+                android:id="@+id/btnReviewBookmark"
+                android:layout_width="34dp"
+                android:layout_height="34dp"
+                android:layout_marginStart="2dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="Add Bookmark"
+                android:src="@drawable/ic_bookmark_add" />
+
+            <ImageButton
                 android:id="@+id/btnReviewScreenshot"
-                android:layout_width="36dp"
-                android:layout_height="36dp"
-                android:layout_marginStart="4dp"
+                android:layout_width="34dp"
+                android:layout_height="34dp"
+                android:layout_marginStart="2dp"
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:contentDescription="Screenshot"
                 android:src="@drawable/ic_screenshot"
@@ -702,19 +812,111 @@
 
             <ImageButton
                 android:id="@+id/btnReviewClose"
-                android:layout_width="36dp"
-                android:layout_height="36dp"
-                android:layout_marginStart="4dp"
+                android:layout_width="34dp"
+                android:layout_height="34dp"
+                android:layout_marginStart="2dp"
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:contentDescription="Close"
                 android:src="@drawable/ic_close" />
         </LinearLayout>
 
-        <!-- Row 2: Frame-by-Frame Stepping Controls -->
+        <!-- Row 2: Quick Zoom Presets + Slow-Mo + Dark-Scene Boost -->
+        <HorizontalScrollView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:scrollbars="none">
+
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/btnPresetZoom1x"
+                    android:layout_width="wrap_content"
+                    android:layout_height="26dp"
+                    android:background="@drawable/bg_badge"
+                    android:gravity="center"
+                    android:paddingHorizontal="9dp"
+                    android:text="1x"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="11sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/btnPresetZoom2x"
+                    android:layout_width="wrap_content"
+                    android:layout_height="26dp"
+                    android:layout_marginStart="5dp"
+                    android:background="@drawable/bg_badge"
+                    android:gravity="center"
+                    android:paddingHorizontal="9dp"
+                    android:text="2x"
+                    android:textColor="@color/white"
+                    android:textSize="11sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/btnPresetZoom4x"
+                    android:layout_width="wrap_content"
+                    android:layout_height="26dp"
+                    android:layout_marginStart="5dp"
+                    android:background="@drawable/bg_badge"
+                    android:gravity="center"
+                    android:paddingHorizontal="9dp"
+                    android:text="4x"
+                    android:textColor="@color/white"
+                    android:textSize="11sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/btnPresetZoom8x"
+                    android:layout_width="wrap_content"
+                    android:layout_height="26dp"
+                    android:layout_marginStart="5dp"
+                    android:background="@drawable/bg_badge"
+                    android:gravity="center"
+                    android:paddingHorizontal="9dp"
+                    android:text="8x"
+                    android:textColor="@color/accent_cyan"
+                    android:textSize="11sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/btnReviewSlowMo"
+                    android:layout_width="wrap_content"
+                    android:layout_height="26dp"
+                    android:layout_marginStart="10dp"
+                    android:background="@drawable/bg_badge"
+                    android:gravity="center"
+                    android:paddingHorizontal="9dp"
+                    android:text="Слоумо: 1.0x"
+                    android:textColor="@color/accent_orange"
+                    android:textSize="11sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/btnReviewDarkBoost"
+                    android:layout_width="wrap_content"
+                    android:layout_height="26dp"
+                    android:layout_marginStart="6dp"
+                    android:background="@drawable/bg_badge"
+                    android:gravity="center"
+                    android:paddingHorizontal="9dp"
+                    android:text="☀ Тени"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="11sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+        </HorizontalScrollView>
+
+        <!-- Row 3: Frame-by-Frame Stepping Controls -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
+            android:layout_marginTop="7dp"
             android:gravity="center"
             android:orientation="horizontal">
 
@@ -724,28 +926,41 @@
                 android:layout_height="36dp"
                 android:background="@drawable/bg_badge"
                 android:gravity="center"
-                android:paddingHorizontal="10dp"
+                android:paddingHorizontal="8dp"
                 android:text="-1с"
                 android:textColor="@color/text_secondary"
-                android:textSize="12sp"
+                android:textSize="11sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/btnFramePrev5"
+                android:layout_width="wrap_content"
+                android:layout_height="36dp"
+                android:layout_marginStart="4dp"
+                android:background="@drawable/bg_badge"
+                android:gravity="center"
+                android:paddingHorizontal="7dp"
+                android:text="-5к"
+                android:textColor="@color/text_secondary"
+                android:textSize="11sp"
                 android:textStyle="bold" />
 
             <LinearLayout
                 android:id="@+id/btnFramePrev"
                 android:layout_width="0dp"
                 android:layout_height="38dp"
-                android:layout_marginHorizontal="6dp"
+                android:layout_marginHorizontal="5dp"
                 android:layout_weight="1"
                 android:background="@drawable/bg_badge"
                 android:clickable="true"
                 android:focusable="true"
                 android:gravity="center"
                 android:orientation="horizontal"
-                android:paddingHorizontal="8dp">
+                android:paddingHorizontal="6dp">
 
                 <ImageView
-                    android:layout_width="20dp"
-                    android:layout_height="20dp"
+                    android:layout_width="18dp"
+                    android:layout_height="18dp"
                     android:contentDescription="@null"
                     android:src="@drawable/ic_frame_prev"
                     app:tint="@color/white" />
@@ -753,8 +968,8 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginStart="4dp"
-                    android:text="−1 кадр"
+                    android:layout_marginStart="3dp"
+                    android:text="−1к"
                     android:textColor="@color/white"
                     android:textSize="12sp"
                     android:textStyle="bold" />
@@ -762,8 +977,8 @@
 
             <ImageButton
                 android:id="@+id/btnReviewPlayPause"
-                android:layout_width="42dp"
-                android:layout_height="42dp"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
                 android:background="@drawable/bg_badge"
                 android:contentDescription="Play/Pause"
                 android:padding="8dp"
@@ -775,31 +990,44 @@
                 android:id="@+id/btnFrameNext"
                 android:layout_width="0dp"
                 android:layout_height="38dp"
-                android:layout_marginHorizontal="6dp"
+                android:layout_marginHorizontal="5dp"
                 android:layout_weight="1"
                 android:background="@drawable/bg_badge"
                 android:clickable="true"
                 android:focusable="true"
                 android:gravity="center"
                 android:orientation="horizontal"
-                android:paddingHorizontal="8dp">
+                android:paddingHorizontal="6dp">
 
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginEnd="4dp"
-                    android:text="+1 кадр"
+                    android:layout_marginEnd="3dp"
+                    android:text="+1к"
                     android:textColor="@color/white"
                     android:textSize="12sp"
                     android:textStyle="bold" />
 
                 <ImageView
-                    android:layout_width="20dp"
-                    android:layout_height="20dp"
+                    android:layout_width="18dp"
+                    android:layout_height="18dp"
                     android:contentDescription="@null"
                     android:src="@drawable/ic_frame_next"
                     app:tint="@color/white" />
             </LinearLayout>
+
+            <TextView
+                android:id="@+id/btnFrameNext5"
+                android:layout_width="wrap_content"
+                android:layout_height="36dp"
+                android:layout_marginEnd="4dp"
+                android:background="@drawable/bg_badge"
+                android:gravity="center"
+                android:paddingHorizontal="7dp"
+                android:text="+5к"
+                android:textColor="@color/text_secondary"
+                android:textSize="11sp"
+                android:textStyle="bold" />
 
             <TextView
                 android:id="@+id/btnStepPlus1s"
@@ -807,24 +1035,25 @@
                 android:layout_height="36dp"
                 android:background="@drawable/bg_badge"
                 android:gravity="center"
-                android:paddingHorizontal="10dp"
+                android:paddingHorizontal="8dp"
                 android:text="+1с"
                 android:textColor="@color/text_secondary"
-                android:textSize="12sp"
+                android:textSize="11sp"
                 android:textStyle="bold" />
         </LinearLayout>
     </LinearLayout>
 
-    <!-- UNLOCK FLOATING BUTTON (Visible only when locked) -->
+    <!-- Unlock Screen Floating Button (Shown when locked) -->
     <ImageButton
         android:id="@+id/btnUnlock"
-        android:layout_width="50dp"
-        android:layout_height="50dp"
-        android:layout_gravity="start|center_vertical"
-        android:layout_marginStart="18dp"
+        android:layout_width="54dp"
+        android:layout_height="54dp"
+        android:layout_gravity="center_vertical|start"
+        android:layout_marginStart="20dp"
         android:background="@drawable/bg_osd_pill"
         android:contentDescription="Unlock"
-        android:padding="12dp"
+        android:padding="13dp"
+        android:scaleType="fitCenter"
         android:src="@drawable/ic_unlock"
         android:visibility="gone"
         app:tint="@color/accent_cyan" />

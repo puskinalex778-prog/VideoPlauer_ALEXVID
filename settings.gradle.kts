@@ -20,5 +20,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "ALEXVID"
+rootProject.name = "SANXVID"
 include(":app")

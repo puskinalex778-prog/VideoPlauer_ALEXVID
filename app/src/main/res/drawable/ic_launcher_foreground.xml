@@ -5,23 +5,44 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Outer cinema ring -->
+    <!-- Cinema viewfinder brackets (symbolizing Film Review Zoom & Screenshot) -->
     <path
         android:fillColor="#00000000"
-        android:pathData="M54,24A30,30 0 1,1 53.99,24Z"
-        android:strokeWidth="4"
-        android:strokeColor="#00D4FF" />
-    <!-- Play triangle with vibrant gradient -->
-    <path android:pathData="M45,38L72,54L45,70Z">
+        android:pathData="M26,38V28C26,26.9 26.9,26 28,26H38"
+        android:strokeWidth="3.5"
+        android:strokeColor="#00E5CC"
+        android:strokeLineCap="round" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M70,26H80C81.1,26 82,26.9 82,28V38"
+        android:strokeWidth="3.5"
+        android:strokeColor="#00E5CC"
+        android:strokeLineCap="round" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M26,70V80C26,81.1 26.9,82 28,82H38"
+        android:strokeWidth="3.5"
+        android:strokeColor="#7C4DFF"
+        android:strokeLineCap="round" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M70,82H80C81.1,82 82,81.1 82,80V70"
+        android:strokeWidth="3.5"
+        android:strokeColor="#7C4DFF"
+        android:strokeLineCap="round" />
+
+    <!-- Central high-contrast Play mark -->
+    <path android:pathData="M43,36L73,54L43,72Z">
         <aapt:attr name="android:fillColor">
             <gradient
-                android:endX="72"
-                android:endY="70"
-                android:startX="45"
-                android:startY="38"
+                android:endX="73"
+                android:endY="72"
+                android:startX="43"
+                android:startY="36"
                 android:type="linear">
-                <item android:color="#00E5FF" android:offset="0.0" />
-                <item android:color="#7C4DFF" android:offset="1.0" />
+                <item android:color="#00F0D8" android:offset="0.0" />
+                <item android:color="#00B8FF" android:offset="0.52" />
+                <item android:color="#8C52FF" android:offset="1.0" />
             </gradient>
         </aapt:attr>
     </path>

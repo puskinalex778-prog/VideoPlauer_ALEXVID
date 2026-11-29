@@ -1,4 +1,4 @@
-package com.alexvid.player.data
+package com.sanxvid.player.data
 
 import android.content.Context
 import android.net.Uri
@@ -26,7 +26,7 @@ object M3uParser {
             instanceFollowRedirects = true
             setRequestProperty(
                 "User-Agent",
-                userAgent.ifBlank { "ALEXVID/2.0 (Android; IPTV)" }
+                userAgent.ifBlank { "SANXVID/2.0 (Android; IPTV)" }
             )
         }
         return try {

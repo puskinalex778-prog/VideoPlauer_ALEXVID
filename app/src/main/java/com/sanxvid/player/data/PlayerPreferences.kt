@@ -1,18 +1,18 @@
-package com.alexvid.player.data
+package com.sanxvid.player.data
 
 import android.content.Context
 import android.net.Uri
-import com.alexvid.player.model.HistoryItem
-import com.alexvid.player.model.LocalVideo
-import com.alexvid.player.model.SortOrder
-import com.alexvid.player.model.StreamItem
+import com.sanxvid.player.model.HistoryItem
+import com.sanxvid.player.model.LocalVideo
+import com.sanxvid.player.model.SortOrder
+import com.sanxvid.player.model.StreamItem
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
 
 class PlayerPreferences(context: Context) {
 
-    private val prefs = context.getSharedPreferences("alexvid_prefs", Context.MODE_PRIVATE)
+    private val prefs = context.getSharedPreferences("sanxvid_prefs", Context.MODE_PRIVATE)
 
     companion object {
         private const val KEY_POSITIONS = "playback_positions"

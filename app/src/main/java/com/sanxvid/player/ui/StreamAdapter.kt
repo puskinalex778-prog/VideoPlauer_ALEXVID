@@ -1,12 +1,12 @@
-package com.alexvid.player.ui
+package com.sanxvid.player.ui
 
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import androidx.recyclerview.widget.RecyclerView
-import com.alexvid.player.databinding.ItemStreamBinding
-import com.alexvid.player.model.FormatUtils
-import com.alexvid.player.model.StreamItem
+import com.sanxvid.player.databinding.ItemStreamBinding
+import com.sanxvid.player.model.FormatUtils
+import com.sanxvid.player.model.StreamItem
 
 class StreamAdapter(
     private val onPlay: (StreamItem) -> Unit,

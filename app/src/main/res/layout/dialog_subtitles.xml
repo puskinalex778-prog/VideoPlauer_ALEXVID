@@ -18,6 +18,15 @@
             android:text="@string/load_external_subtitles"
             app:icon="@drawable/ic_folder" />
 
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnLoadOnlineSub"
+            style="@style/Widget.Material3.Button.OutlinedButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="Загрузить субтитры по ссылке (URL)"
+            app:icon="@drawable/ic_stream" />
+
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -203,15 +212,15 @@
                 style="@style/Widget.Material3.Chip.Filter"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Голубой" />
+                android:text="Бирюзовый" />
         </com.google.android.material.chip.ChipGroup>
 
-        <TextView
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnApplySubStyleNow"
+            style="@style/Widget.Material3.Button.TonalButton"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
-            android:text="@string/subtitle_style_hint"
-            android:textColor="@color/text_hint"
-            android:textSize="11sp" />
+            android:layout_marginTop="10dp"
+            android:text="Применить стиль сразу (без потери места)" />
     </LinearLayout>
 </ScrollView>

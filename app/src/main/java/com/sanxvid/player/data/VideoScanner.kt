@@ -1,4 +1,4 @@
-package com.alexvid.player.data
+package com.sanxvid.player.data
 
 import android.content.ContentUris
 import android.content.Context
@@ -6,7 +6,7 @@ import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.provider.MediaStore
 import android.provider.OpenableColumns
-import com.alexvid.player.model.LocalVideo
+import com.sanxvid.player.model.LocalVideo
 import java.util.Locale
 
 object VideoScanner {

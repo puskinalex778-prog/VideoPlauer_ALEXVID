@@ -1,12 +1,12 @@
-package com.alexvid.player.ui
+package com.sanxvid.player.ui
 
 import android.view.LayoutInflater
 import android.view.ViewGroup
 import androidx.recyclerview.widget.RecyclerView
-import com.alexvid.player.R
-import com.alexvid.player.databinding.ItemHistoryBinding
-import com.alexvid.player.model.FormatUtils
-import com.alexvid.player.model.HistoryItem
+import com.sanxvid.player.R
+import com.sanxvid.player.databinding.ItemHistoryBinding
+import com.sanxvid.player.model.FormatUtils
+import com.sanxvid.player.model.HistoryItem
 
 class HistoryAdapter(
     private val onClick: (HistoryItem) -> Unit

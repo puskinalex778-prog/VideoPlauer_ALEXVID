@@ -1,4 +1,4 @@
-package com.alexvid.player.player
+package com.sanxvid.player.player
 
 import android.Manifest
 import android.annotation.SuppressLint
@@ -10,6 +10,7 @@ import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.content.res.Configuration
+import android.graphics.Bitmap
 import android.media.AudioManager
 import android.net.Uri
 import android.os.BatteryManager
@@ -22,6 +23,7 @@ import android.provider.Settings
 import android.util.Rational
 import android.view.MotionEvent
 import android.view.View
+import android.widget.EditText
 import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.RadioButton
@@ -36,18 +38,18 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.lifecycleScope
-import com.alexvid.player.R
-import com.alexvid.player.data.CacheHelper
-import com.alexvid.player.data.PlayerPreferences
-import com.alexvid.player.data.VideoScanner
-import com.alexvid.player.databinding.ActivityPlayerBinding
-import com.alexvid.player.databinding.DialogBookmarksBinding
-import com.alexvid.player.databinding.DialogEqualizerBinding
-import com.alexvid.player.databinding.DialogSubtitlesBinding
-import com.alexvid.player.databinding.DialogVideoFilterBinding
-import com.alexvid.player.model.FormatUtils
-import com.alexvid.player.model.HistoryItem
-import com.alexvid.player.ui.SettingsActivity
+import com.sanxvid.player.R
+import com.sanxvid.player.data.CacheHelper
+import com.sanxvid.player.data.PlayerPreferences
+import com.sanxvid.player.data.VideoScanner
+import com.sanxvid.player.databinding.ActivityPlayerBinding
+import com.sanxvid.player.databinding.DialogBookmarksBinding
+import com.sanxvid.player.databinding.DialogEqualizerBinding
+import com.sanxvid.player.databinding.DialogSubtitlesBinding
+import com.sanxvid.player.databinding.DialogVideoFilterBinding
+import com.sanxvid.player.model.FormatUtils
+import com.sanxvid.player.model.HistoryItem
+import com.sanxvid.player.ui.SettingsActivity
 import com.google.android.material.chip.Chip
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import kotlinx.coroutines.Dispatchers
@@ -136,9 +138,15 @@ class PlayerActivity : AppCompatActivity() {
     private var isZoomMode = false
     private var isReviewModeActive = false
     private var isReviewBarVisible = true
-    private var preciseFrameTimeMs: Long = -1L
+    private var preciseFrameTimeMs: Double = -1.0
     private var pendingScreenshotCrop: Boolean = true
     private var frameRepeatRunnable: Runnable? = null
+    private var lastPreviewBitmap: Bitmap? = null
+    private var lastScreenshotUri: Uri? = null
+    private val reviewSlowMoSteps = floatArrayOf(1.0f, 0.5f, 0.25f, 0.1f)
+    private var reviewSlowMoIndex = 0
+    private var darkBoostBeforeReview = VideoColorConfig.STANDARD
+    private var isReviewDarkBoostOn = false
 
     // PRO Features: Color Filter, A-B Loop, Equalizer, Clock/Battery
     private var colorConfig = VideoColorConfig.STANDARD
@@ -165,6 +173,9 @@ class PlayerActivity : AppCompatActivity() {
     private val handler = Handler(Looper.getMainLooper())
     private val hideControlsRunnable = Runnable { setControlsVisible(false) }
     private val hideOsdRunnable = Runnable { binding.layoutOsd.visibility = View.GONE }
+    private val hideScreenshotPreviewRunnable = Runnable {
+        binding.cardScreenshotPreview.visibility = View.GONE
+    }
     private val hideDoubleTapRunnable = Runnable {
         binding.tvDoubleTapLeft.visibility = View.GONE
         binding.tvDoubleTapRight.visibility = View.GONE
@@ -366,7 +377,7 @@ class PlayerActivity : AppCompatActivity() {
         pendingResumePosition = if (prefs.resumePlayback) prefs.getPosition(uriString) else 0L
         normalPlaybackRate = prefs.defaultSpeed
         softwareVolumeBoost = 100
-        preciseFrameTimeMs = -1L
+        preciseFrameTimeMs = -1.0
 
         binding.tvVideoTitle.text = title
         binding.tvStreamBadge.visibility = if (isOnlineStream) View.VISIBLE else View.GONE
@@ -391,6 +402,9 @@ class PlayerActivity : AppCompatActivity() {
             } else {
                 Media(vlc, uri)
             }
+        } catch (se: SecurityException) {
+            showPlaybackError("Доступ к файлу истёк — выберите его снова из Галереи")
+            return
         } catch (e: Exception) {
             showPlaybackError(e.localizedMessage)
             return
@@ -471,7 +485,7 @@ class PlayerActivity : AppCompatActivity() {
                 MediaPlayer.Event.Playing -> {
                     binding.layoutBuffering.visibility = View.GONE
                     binding.layoutError.visibility = View.GONE
-                    preciseFrameTimeMs = -1L
+                    preciseFrameTimeMs = -1.0
                     binding.btnPlayPause.setImageResource(R.drawable.ic_pause)
                     binding.btnReviewPlayPause.setImageResource(R.drawable.ic_pause)
                     if (!hasAppliedResume && pendingResumePosition > 3000L && player.length > pendingResumePosition + 5000L) {
@@ -485,7 +499,7 @@ class PlayerActivity : AppCompatActivity() {
                     binding.btnPlayPause.setImageResource(R.drawable.ic_play)
                     binding.btnReviewPlayPause.setImageResource(R.drawable.ic_play)
                     handler.removeCallbacks(hideControlsRunnable)
-                    updateReviewTimecode(if (preciseFrameTimeMs >= 0L) preciseFrameTimeMs else player.time)
+                    updateReviewTimecode(if (preciseFrameTimeMs >= 0.0) preciseFrameTimeMs.roundToLong() else player.time)
                 }
 
                 MediaPlayer.Event.LengthChanged -> {
@@ -601,6 +615,7 @@ class PlayerActivity : AppCompatActivity() {
             isLocked = true
             setControlsVisible(false)
             binding.layoutReviewBar.visibility = View.GONE
+            binding.zoomMinimap.visibility = View.GONE
             binding.btnUnlock.visibility = View.VISIBLE
             scheduleHideUnlockButton()
             showOsd(R.drawable.ic_lock, getString(R.string.screen_locked))
@@ -610,7 +625,7 @@ class PlayerActivity : AppCompatActivity() {
             isLocked = false
             binding.btnUnlock.visibility = View.GONE
             if (isReviewModeActive) {
-                binding.layoutReviewBar.visibility = View.VISIBLE
+                updateReviewUiState()
             } else {
                 setControlsVisible(true)
             }
@@ -700,7 +715,7 @@ class PlayerActivity : AppCompatActivity() {
 
             override fun onStopTrackingTouch(seekBar: SeekBar) {
                 isSeekingFromBar = false
-                preciseFrameTimeMs = -1L
+                preciseFrameTimeMs = -1.0
                 val len = mediaPlayer?.length ?: 0L
                 if (len > 0L) {
                     val target = (len * (seekBar.progress / 1000.0)).toLong()
@@ -713,14 +728,91 @@ class PlayerActivity : AppCompatActivity() {
 
     @SuppressLint("ClickableViewAccessibility")
     private fun setupReviewControls() {
-        binding.btnZoomIn.setOnClickListener { zoomPanHelper.zoomBy(1.35f) }
-        binding.btnZoomOut.setOnClickListener { zoomPanHelper.zoomBy(1f / 1.35f) }
-        binding.btnZoomReset.setOnClickListener { zoomPanHelper.reset() }
+        binding.btnZoomIn.setOnClickListener {
+            if (!isZoomMode) {
+                isZoomMode = true
+                updateReviewUiState()
+            }
+            zoomPanHelper.zoomBy(1.4f)
+        }
+        binding.btnZoomOut.setOnClickListener { zoomPanHelper.zoomBy(1f / 1.4f) }
+        binding.btnZoomReset.setOnClickListener { zoomPanHelper.reset(animate = true) }
+
+        // Quick zoom preset pills (1x, 2x, 4x, 8x)
+        binding.btnPresetZoom1x.setOnClickListener { zoomPanHelper.zoomToScale(1.0f) }
+        binding.btnPresetZoom2x.setOnClickListener { ensureZoomModeAndScale(2.0f) }
+        binding.btnPresetZoom4x.setOnClickListener { ensureZoomModeAndScale(4.0f) }
+        binding.btnPresetZoom8x.setOnClickListener { ensureZoomModeAndScale(8.0f) }
+
+        // Quick slow-motion toggle inside Review Mode (1.0x -> 0.5x -> 0.25x -> 0.1x)
+        binding.btnReviewSlowMo.setOnClickListener {
+            reviewSlowMoIndex = (reviewSlowMoIndex + 1) % reviewSlowMoSteps.size
+            val rate = reviewSlowMoSteps[reviewSlowMoIndex]
+            normalPlaybackRate = rate
+            mediaPlayer?.rate = rate
+            binding.btnSpeed.text = "${rate}x"
+            binding.btnReviewSlowMo.text = "Слоумо: ${rate}x"
+            showOsd(R.drawable.ic_frame_mode, "Скорость ${rate}x")
+        }
+
+        // Quick shadow boost for dark movie scenes inside Review Mode
+        binding.btnReviewDarkBoost.setOnClickListener {
+            if (!isReviewDarkBoostOn) {
+                darkBoostBeforeReview = colorConfig
+                colorConfig = VideoColorConfig.DARK_SCENES_BOOST.copy(mirrored = colorConfig.mirrored)
+                isReviewDarkBoostOn = true
+                binding.btnReviewDarkBoost.setTextColor(ContextCompat.getColor(this, R.color.accent_cyan))
+                showOsd(R.drawable.ic_tune, "Ярче тени: ВКЛ")
+            } else {
+                colorConfig = darkBoostBeforeReview.copy(mirrored = colorConfig.mirrored)
+                isReviewDarkBoostOn = false
+                binding.btnReviewDarkBoost.setTextColor(ContextCompat.getColor(this, R.color.text_secondary))
+                showOsd(R.drawable.ic_tune, "Ярче тени: ВЫКЛ")
+            }
+            applyVideoColorConfig()
+        }
+
+        // Quick bookmark right from Review Bar
+        binding.btnReviewBookmark.setOnClickListener {
+            showBookmarksDialog()
+        }
+
+        // Interactive Mini-Map drag-to-pan
+        binding.zoomMinimap.onNavigateListener = { nx, ny ->
+            zoomPanHelper.panToNormalizedCenter(nx, ny)
+        }
+
+        // Floating screenshot preview card buttons
+        binding.btnScreenshotOpen.setOnClickListener {
+            val uri = lastScreenshotUri ?: return@setOnClickListener
+            handler.removeCallbacks(hideScreenshotPreviewRunnable)
+            binding.cardScreenshotPreview.visibility = View.GONE
+            val viewIntent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "image/*")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            runCatching { startActivity(viewIntent) }.onFailure {
+                Toast.makeText(this, "Откройте альбом SANXVID в Галерее", Toast.LENGTH_SHORT).show()
+            }
+        }
+        binding.btnScreenshotShare.setOnClickListener {
+            val uri = lastScreenshotUri ?: return@setOnClickListener
+            handler.removeCallbacks(hideScreenshotPreviewRunnable)
+            binding.cardScreenshotPreview.visibility = View.GONE
+            val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                type = "image/*"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            runCatching {
+                startActivity(Intent.createChooser(shareIntent, "Поделиться скриншотом"))
+            }
+        }
 
         binding.btnReviewToggleZoom.setOnClickListener {
             if (isZoomMode) {
                 isZoomMode = false
-                zoomPanHelper.reset()
+                zoomPanHelper.reset(animate = true)
                 updateReviewUiState()
                 showOsd(R.drawable.ic_zoom_in, getString(R.string.zoom_mode_off))
             } else {
@@ -750,10 +842,20 @@ class PlayerActivity : AppCompatActivity() {
 
         binding.btnStepMinus1s.setOnClickListener { stepByMillis(-1000L) }
         binding.btnStepPlus1s.setOnClickListener { stepByMillis(1000L) }
+        binding.btnFramePrev5.setOnClickListener { stepByFrames(-5) }
+        binding.btnFrameNext5.setOnClickListener { stepByFrames(5) }
 
         // Frame-by-frame buttons support both single tap and hold-to-scrub!
         attachFrameHoldListener(binding.btnFramePrev, deltaFrames = -1)
         attachFrameHoldListener(binding.btnFrameNext, deltaFrames = 1)
+    }
+
+    private fun ensureZoomModeAndScale(targetScale: Float) {
+        if (!isZoomMode) {
+            isZoomMode = true
+            updateReviewUiState()
+        }
+        zoomPanHelper.zoomToScale(targetScale, animate = true)
     }
 
     @SuppressLint("ClickableViewAccessibility")
@@ -767,11 +869,11 @@ class PlayerActivity : AppCompatActivity() {
                     val repeat = object : Runnable {
                         override fun run() {
                             stepByFrames(deltaFrames)
-                            handler.postDelayed(this, 150L)
+                            handler.postDelayed(this, 140L)
                         }
                     }
                     frameRepeatRunnable = repeat
-                    handler.postDelayed(repeat, 420L)
+                    handler.postDelayed(repeat, 380L)
                     true
                 }
 
@@ -819,12 +921,13 @@ class PlayerActivity : AppCompatActivity() {
         isZoomMode = false
         isReviewModeActive = false
         isReviewBarVisible = false
-        preciseFrameTimeMs = -1L
+        preciseFrameTimeMs = -1.0
         if (::zoomPanHelper.isInitialized) {
-            zoomPanHelper.reset()
+            zoomPanHelper.reset(animate = false)
         }
         binding.layoutReviewBar.visibility = View.GONE
         binding.tvZoomStatusBadge.visibility = View.GONE
+        binding.zoomMinimap.visibility = View.GONE
         if (showNormalControls) {
             setControlsVisible(true)
         }
@@ -847,7 +950,10 @@ class PlayerActivity : AppCompatActivity() {
         val scaleStr = String.format(Locale.US, "%.1fx", scale)
         binding.btnZoomReset.text = scaleStr
         binding.tvZoomStatusBadge.text = "🔍 ЗУМ $scaleStr • жесты плеера отключены"
+        binding.zoomMinimap.visibility =
+            if (isZoomMode && scale > 1.15f && !isLocked) View.VISIBLE else View.GONE
 
+        binding.btnReviewSlowMo.text = "Слоумо: ${normalPlaybackRate}x"
         binding.btnReviewPlayPause.setImageResource(
             if (mediaPlayer?.isPlaying == true) R.drawable.ic_pause else R.drawable.ic_play
         )
@@ -869,19 +975,20 @@ class PlayerActivity : AppCompatActivity() {
 
         if (player.isPlaying) {
             player.pause()
-            preciseFrameTimeMs = player.time
-        } else if (preciseFrameTimeMs < 0L) {
-            preciseFrameTimeMs = player.time
+            preciseFrameTimeMs = player.time.toDouble()
+        } else if (preciseFrameTimeMs < 0.0) {
+            preciseFrameTimeMs = player.time.toDouble()
         }
 
         val fps = getVideoFps()
-        val frameMs = (1000.0 / fps).roundToLong().coerceIn(8L, 100L)
-        preciseFrameTimeMs = (preciseFrameTimeMs + deltaFrames * frameMs).coerceIn(0L, len)
-        player.setTime(preciseFrameTimeMs, false)
+        val exactFrameMs = (1000.0 / fps).coerceIn(4.0, 200.0)
+        preciseFrameTimeMs = (preciseFrameTimeMs + deltaFrames * exactFrameMs).coerceIn(0.0, len.toDouble())
+        val targetMs = preciseFrameTimeMs.roundToLong()
+        player.setTime(targetMs, false)
 
-        updateReviewTimecode(preciseFrameTimeMs)
-        binding.tvCurrentTime.text = FormatUtils.formatDuration(preciseFrameTimeMs)
-        val progress = ((preciseFrameTimeMs.toDouble() / len.toDouble()) * 1000.0)
+        updateReviewTimecode(targetMs)
+        binding.tvCurrentTime.text = FormatUtils.formatDuration(targetMs)
+        val progress = ((targetMs.toDouble() / len.toDouble()) * 1000.0)
             .roundToInt()
             .coerceIn(0, 1000)
         binding.seekBar.progress = progress
@@ -892,9 +999,9 @@ class PlayerActivity : AppCompatActivity() {
         val len = player.length
         if (len <= 0L) return
 
-        val base = if (!player.isPlaying && preciseFrameTimeMs >= 0L) preciseFrameTimeMs else player.time
+        val base = if (!player.isPlaying && preciseFrameTimeMs >= 0.0) preciseFrameTimeMs.roundToLong() else player.time
         val target = (base + deltaMs).coerceIn(0L, len)
-        preciseFrameTimeMs = if (!player.isPlaying) target else -1L
+        preciseFrameTimeMs = if (!player.isPlaying) target.toDouble() else -1.0
         player.setTime(target, false)
 
         updateReviewTimecode(target)
@@ -905,6 +1012,7 @@ class PlayerActivity : AppCompatActivity() {
         val safeMs = timeMs.coerceAtLeast(0L)
         val msPart = safeMs % 1000L
         val fps = getVideoFps()
+        val frameNum = ((safeMs / 1000.0) * fps).roundToLong()
         val fpsLabel = if (abs(fps - fps.roundToInt()) < 0.05) {
             "${fps.roundToInt()} fps"
         } else {
@@ -912,7 +1020,8 @@ class PlayerActivity : AppCompatActivity() {
         }
         binding.tvReviewTimecode.text = String.format(
             Locale.US,
-            "%s.%03d • %s",
+            "#%d • %s.%03d • %s",
+            frameNum,
             FormatUtils.formatDuration(safeMs),
             msPart,
             fpsLabel
@@ -940,6 +1049,7 @@ class PlayerActivity : AppCompatActivity() {
         val scale = if (::zoomPanHelper.isInitialized) zoomPanHelper.scale else 1.0f
         val tx = if (::zoomPanHelper.isInitialized) zoomPanHelper.translationX else 0f
         val ty = if (::zoomPanHelper.isInitialized) zoomPanHelper.translationY else 0f
+        val vt = mediaPlayer?.currentVideoTrack
 
         val (bitmap, cropped) = ScreenshotHelper.captureVideoBitmap(
             viewportView = binding.videoViewport,
@@ -948,7 +1058,9 @@ class PlayerActivity : AppCompatActivity() {
             translationX = tx,
             translationY = ty,
             cropToVisibleViewport = cropToVisibleZoom,
-            colorConfig = colorConfig
+            colorConfig = colorConfig,
+            nativeVideoWidth = vt?.width ?: 0,
+            nativeVideoHeight = vt?.height ?: 0
         )
 
         if (bitmap == null) {
@@ -966,12 +1078,7 @@ class PlayerActivity : AppCompatActivity() {
                 ScreenshotHelper.saveBitmapToGallery(this@PlayerActivity, bitmap, cropped, format)
             }
             if (result.success) {
-                val msg = if (result.croppedRegion) {
-                    getString(R.string.screenshot_zoom_saved, String.format(Locale.US, "%.1fx", scale))
-                } else {
-                    getString(R.string.screenshot_saved)
-                }
-                showOsd(R.drawable.ic_screenshot, "Скриншот сохранён", secondary = msg)
+                showScreenshotPreviewCard(result, scale)
             } else {
                 Toast.makeText(
                     this@PlayerActivity,
@@ -980,6 +1087,30 @@ class PlayerActivity : AppCompatActivity() {
                 ).show()
             }
         }
+    }
+
+    private fun showScreenshotPreviewCard(result: ScreenshotHelper.CaptureResult, scale: Float) {
+        lastPreviewBitmap?.let { if (!it.isRecycled) it.recycle() }
+        lastPreviewBitmap = result.previewBitmap
+        lastScreenshotUri = result.savedUri
+
+        if (result.previewBitmap != null) {
+            binding.ivScreenshotThumb.setImageBitmap(result.previewBitmap)
+            binding.ivScreenshotThumb.visibility = View.VISIBLE
+        } else {
+            binding.ivScreenshotThumb.visibility = View.GONE
+        }
+
+        binding.tvScreenshotTitle.text = if (result.croppedRegion) {
+            "Снимок области (${String.format(Locale.US, "%.1fx", scale)})"
+        } else {
+            "Снимок кадра сохранён"
+        }
+        binding.tvScreenshotMeta.text = "${result.width}×${result.height} • Альбом SANXVID"
+
+        binding.cardScreenshotPreview.visibility = View.VISIBLE
+        handler.removeCallbacks(hideScreenshotPreviewRunnable)
+        handler.postDelayed(hideScreenshotPreviewRunnable, 4500L)
     }
 
     private fun triggerShutterFlash() {
@@ -1100,7 +1231,7 @@ class PlayerActivity : AppCompatActivity() {
                 }
 
                 override fun onSeekCommit(targetMs: Long) {
-                    preciseFrameTimeMs = -1L
+                    preciseFrameTimeMs = -1.0
                     mediaPlayer?.setTime(targetMs, false)
                 }
 
@@ -1142,10 +1273,21 @@ class PlayerActivity : AppCompatActivity() {
             containerView = binding.videoViewport,
             videoView = binding.vlcVideoLayout,
             callback = object : ZoomPanGestureHelper.Callback {
-                override fun onTransformChanged(scale: Float, translationX: Float, translationY: Float) {
+                override fun onTransformChanged(
+                    scale: Float,
+                    translationX: Float,
+                    translationY: Float,
+                    normLeft: Float,
+                    normTop: Float,
+                    normWidth: Float,
+                    normHeight: Float
+                ) {
                     val scaleStr = String.format(Locale.US, "%.1fx", scale)
                     binding.btnZoomReset.text = scaleStr
                     binding.tvZoomStatusBadge.text = "🔍 ЗУМ $scaleStr • жесты плеера отключены"
+                    binding.zoomMinimap.updateViewport(scale, normLeft, normTop, normWidth, normHeight)
+                    binding.zoomMinimap.visibility =
+                        if (isZoomMode && scale > 1.15f && !isLocked) View.VISIBLE else View.GONE
                 }
 
                 override fun onSingleTap() {
@@ -1172,7 +1314,7 @@ class PlayerActivity : AppCompatActivity() {
         if (player.isPlaying) {
             player.pause()
         } else {
-            preciseFrameTimeMs = -1L
+            preciseFrameTimeMs = -1.0
             player.play()
         }
     }
@@ -1181,7 +1323,7 @@ class PlayerActivity : AppCompatActivity() {
         val player = mediaPlayer ?: return
         val len = player.length
         if (len <= 0L) return
-        preciseFrameTimeMs = -1L
+        preciseFrameTimeMs = -1.0
         val target = (player.time + deltaMs).coerceIn(0L, len)
         player.setTime(target, false)
     }
@@ -1266,10 +1408,10 @@ class PlayerActivity : AppCompatActivity() {
             "🔖 Закладки (Таймкоды для обзора)",
             "📊 Инфо о видео (Кодек / FPS / Битрейт)",
             "⏱ Таймер сна",
-            "⚙ Настройки ALEXVID"
+            "⚙ Настройки SANXVID"
         )
         MaterialAlertDialogBuilder(this)
-            .setTitle("Инструменты ALEXVID PRO")
+            .setTitle("Инструменты SANXVID PRO")
             .setItems(items) { _, which ->
                 when (which) {
                     0 -> showEqualizerDialog()
@@ -1694,7 +1836,7 @@ class PlayerActivity : AppCompatActivity() {
                         }
                     }.trim()
                     val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                    cm.setPrimaryClip(ClipData.newPlainText("ALEXVID Timecodes", text))
+                    cm.setPrimaryClip(ClipData.newPlainText("SANXVID Timecodes", text))
                     Toast.makeText(this, "Таймкоды скопированы в буфер обмена!", Toast.LENGTH_SHORT).show()
                 }
             }
@@ -1862,6 +2004,11 @@ class PlayerActivity : AppCompatActivity() {
             pickSubtitleLauncher.launch(arrayOf("*/*"))
         }
 
+        dialogBinding.btnLoadOnlineSub.setOnClickListener {
+            dialog.dismiss()
+            showOnlineSubtitleUrlDialog()
+        }
+
         fun updateDelayLabel() {
             val sec = player.spuDelay / 1_000_000.0
             dialogBinding.tvSubDelayValue.text =
@@ -1920,7 +2067,94 @@ class PlayerActivity : AppCompatActivity() {
             }
         }
 
+        dialogBinding.btnApplySubStyleNow.setOnClickListener {
+            dialog.dismiss()
+            reloadEnginePreservingPosition()
+        }
+
         dialog.show()
+    }
+
+    private fun showOnlineSubtitleUrlDialog() {
+        val input = EditText(this).apply {
+            hint = "https://example.com/subtitles.srt"
+            setPadding(48, 32, 48, 32)
+            setSingleLine(true)
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Субтитры по ссылке (URL)")
+            .setView(input)
+            .setNeutralButton(R.string.btn_paste) { _, _ ->
+                val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                val clip = cm.primaryClip?.getItemAt(0)?.coerceToText(this)?.toString().orEmpty()
+                val url = FormatUtils.extractUrlFromText(clip) ?: clip.trim()
+                if (url.isNotBlank()) {
+                    loadOnlineSubtitle(url)
+                } else {
+                    Toast.makeText(this, R.string.clipboard_empty, Toast.LENGTH_SHORT).show()
+                }
+            }
+            .setPositiveButton("Загрузить") { _, _ ->
+                val raw = input.text?.toString().orEmpty().trim()
+                val url = FormatUtils.extractUrlFromText(raw) ?: raw
+                if (!FormatUtils.isNetworkUrl(url)) {
+                    Toast.makeText(this, R.string.invalid_url, Toast.LENGTH_SHORT).show()
+                } else {
+                    loadOnlineSubtitle(url)
+                }
+            }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
+    }
+
+    private fun loadOnlineSubtitle(url: String) {
+        Toast.makeText(this, "Загрузка субтитров…", Toast.LENGTH_SHORT).show()
+        lifecycleScope.launch {
+            val cachedUri = withContext(Dispatchers.IO) {
+                SubtitleHelper.downloadSubtitleFromUrl(
+                    this@PlayerActivity,
+                    url,
+                    currentUserAgent.ifBlank { prefs.defaultUserAgent }
+                )
+            }
+            if (cachedUri == null) {
+                Toast.makeText(this@PlayerActivity, R.string.subtitle_load_error, Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+            val ok = mediaPlayer?.addSlave(IMedia.Slave.Type.Subtitle, cachedUri, true) == true
+            Toast.makeText(
+                this@PlayerActivity,
+                if (ok) R.string.subtitle_loaded else R.string.subtitle_load_error,
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+    }
+
+    private fun reloadEnginePreservingPosition() {
+        val pos = mediaPlayer?.time?.coerceAtLeast(0L) ?: 0L
+        val wasPlaying = mediaPlayer?.isPlaying == true
+        val uri = currentUriString
+        val title = currentTitle
+        if (uri.isBlank()) return
+
+        mediaPlayer?.apply {
+            stop()
+            detachViews()
+            release()
+        }
+        mediaPlayer = null
+        libVLC?.release()
+        libVLC = null
+
+        initVlcEngine()
+        prefs.savePosition(uri, pos, mediaPlayer?.length ?: 0L)
+        playMedia(uri, title)
+        pendingResumePosition = pos
+        hasAppliedResume = false
+        if (!wasPlaying) {
+            handler.postDelayed({ mediaPlayer?.pause() }, 450L)
+        }
+        showOsd(R.drawable.ic_subtitles, "Стиль субтитров применён")
     }
 
     private fun loadExternalSubtitle(uri: Uri) {
@@ -2029,6 +2263,8 @@ class PlayerActivity : AppCompatActivity() {
             setControlsVisible(false)
             binding.layoutReviewBar.visibility = View.GONE
             binding.tvZoomStatusBadge.visibility = View.GONE
+            binding.zoomMinimap.visibility = View.GONE
+            binding.cardScreenshotPreview.visibility = View.GONE
             binding.tvAbLoopBadge.visibility = View.GONE
             binding.btnUnlock.visibility = View.GONE
         } else {
@@ -2081,6 +2317,8 @@ class PlayerActivity : AppCompatActivity() {
         stopFrameAutoRepeat()
         handler.removeCallbacksAndMessages(null)
         saveCurrentProgress()
+        lastPreviewBitmap?.let { if (!it.isRecycled) it.recycle() }
+        lastPreviewBitmap = null
         mediaPlayer?.apply {
             stop()
             detachViews()

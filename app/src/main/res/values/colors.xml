@@ -1,24 +1,24 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="bg_primary">#0B0E14</color>
-    <color name="bg_surface">#141A24</color>
-    <color name="bg_card">#1B2332</color>
-    <color name="bg_card_stroke">#2A3548</color>
-    <color name="bg_input">#101620</color>
+    <color name="bg_primary">#090C12</color>
+    <color name="bg_surface">#121824</color>
+    <color name="bg_card">#182030</color>
+    <color name="bg_card_stroke">#28344B</color>
+    <color name="bg_input">#0E141F</color>
 
-    <color name="accent_cyan">#00D4FF</color>
-    <color name="accent_cyan_dark">#0099CC</color>
+    <color name="accent_cyan">#00E5CC</color>
+    <color name="accent_cyan_dark">#00A896</color>
     <color name="accent_violet">#7C4DFF</color>
-    <color name="accent_orange">#FF9100</color>
+    <color name="accent_orange">#FFB300</color>
     <color name="accent_green">#00E676</color>
     <color name="accent_red">#FF5252</color>
 
-    <color name="text_primary">#F4F7FC</color>
-    <color name="text_secondary">#9AA6BC</color>
-    <color name="text_hint">#68758C</color>
+    <color name="text_primary">#F4F8FF</color>
+    <color name="text_secondary">#9BA8C0</color>
+    <color name="text_hint">#68768F</color>
 
     <color name="player_scrim">#99000000</color>
-    <color name="player_osd_bg">#CC10151E</color>
+    <color name="player_osd_bg">#D40D131E</color>
     <color name="black">#000000</color>
     <color name="white">#FFFFFF</color>
 </resources>

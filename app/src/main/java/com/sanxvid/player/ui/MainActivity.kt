@@ -1,4 +1,4 @@
-package com.alexvid.player.ui
+package com.sanxvid.player.ui
 
 import android.Manifest
 import android.content.ClipboardManager
@@ -18,14 +18,14 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
-import com.alexvid.player.R
-import com.alexvid.player.data.PlayerPreferences
-import com.alexvid.player.data.VideoScanner
-import com.alexvid.player.databinding.ActivityMainBinding
-import com.alexvid.player.model.FormatUtils
-import com.alexvid.player.model.LocalVideo
-import com.alexvid.player.model.SortOrder
-import com.alexvid.player.player.PlayerActivity
+import com.sanxvid.player.R
+import com.sanxvid.player.data.PlayerPreferences
+import com.sanxvid.player.data.VideoScanner
+import com.sanxvid.player.databinding.ActivityMainBinding
+import com.sanxvid.player.model.FormatUtils
+import com.sanxvid.player.model.LocalVideo
+import com.sanxvid.player.model.SortOrder
+import com.sanxvid.player.player.PlayerActivity
 import com.google.android.material.chip.Chip
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import kotlinx.coroutines.Dispatchers
@@ -59,9 +59,20 @@ class MainActivity : AppCompatActivity() {
     }
 
     private val pickGalleryVideosLauncher = registerForActivityResult(
-        ActivityResultContracts.PickMultipleVisualMedia(20)
+        ActivityResultContracts.PickMultipleVisualMedia(30)
     ) { uris ->
         if (uris.isNullOrEmpty()) return@registerForActivityResult
+        importUrisIntoLibrary(uris, "Из галереи")
+    }
+
+    private val importFilesLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris ->
+        if (uris.isNullOrEmpty()) return@registerForActivityResult
+        importUrisIntoLibrary(uris, "Из галереи")
+    }
+
+    private fun importUrisIntoLibrary(uris: List<android.net.Uri>, folderLabel: String) {
         lifecycleScope.launch {
             val imported = withContext(Dispatchers.IO) {
                 uris.map { uri ->
@@ -71,16 +82,16 @@ class MainActivity : AppCompatActivity() {
                             Intent.FLAG_GRANT_READ_URI_PERMISSION
                         )
                     }
-                    VideoScanner.extractVideoMetadata(this@MainActivity, uri, "Из галереи")
+                    VideoScanner.extractVideoMetadata(this@MainActivity, uri, folderLabel)
                 }
             }
             prefs.addGalleryVideos(imported)
-            selectedFolder = "Из галереи"
+            selectedFolder = folderLabel
             loadVideos()
             val msg = if (imported.size == 1) {
-                "Видео добавлено из галереи"
+                "Видео добавлено в библиотеку"
             } else {
-                "Добавлено видео из галереи: ${imported.size}"
+                "Добавлено видео: ${imported.size}"
             }
             Toast.makeText(this@MainActivity, msg, Toast.LENGTH_SHORT).show()
         }
@@ -242,7 +253,7 @@ class MainActivity : AppCompatActivity() {
                 if (video.folderName == "Из галереи") {
                     MaterialAlertDialogBuilder(this)
                         .setTitle(video.title)
-                        .setMessage("Убрать это видео из списка «Из галереи» в ALEXVID? (Файл в галерее телефона не удалится)")
+                        .setMessage("Убрать это видео из списка «Из галереи» в SANXVID? (Файл в галерее телефона не удалится)")
                         .setPositiveButton("Убрать") { _, _ ->
                             prefs.removeGalleryVideo(video.uri.toString())
                             loadVideos()
@@ -260,6 +271,7 @@ class MainActivity : AppCompatActivity() {
 
         binding.btnGrantPermission.setOnClickListener { requestVideoPermission() }
         binding.btnPickFromGalleryCard.setOnClickListener { openGalleryPicker() }
+        binding.btnQuickGallery.setOnClickListener { openGalleryPicker() }
 
         binding.fabOpenFile.setOnClickListener {
             showAddVideoMenu()
@@ -303,14 +315,16 @@ class MainActivity : AppCompatActivity() {
     private fun showAddVideoMenu() {
         val options = arrayOf(
             "Добавить видео из Галереи (одно или несколько)",
-            "Открыть любой файл с устройства (MKV, AVI, TS, FLV…)"
+            "Импортировать файлы в библиотеку (MKV, AVI, TS, FLV…)",
+            "Открыть любой файл сразу без добавления"
         )
         MaterialAlertDialogBuilder(this)
             .setTitle(R.string.add_video)
             .setItems(options) { _, which ->
                 when (which) {
                     0 -> openGalleryPicker()
-                    1 -> openDocumentLauncher.launch(arrayOf("video/*", "*/*"))
+                    1 -> importFilesLauncher.launch(arrayOf("video/*", "*/*"))
+                    2 -> openDocumentLauncher.launch(arrayOf("video/*", "*/*"))
                 }
             }
             .show()
@@ -460,6 +474,27 @@ class MainActivity : AppCompatActivity() {
             } else {
                 binding.etStreamUrl.setText(extracted)
             }
+        }
+
+        binding.btnPasteAndPlay.setOnClickListener {
+            val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            val clipText = clipboard.primaryClip?.getItemAt(0)?.coerceToText(this)?.toString().orEmpty()
+            val extracted = FormatUtils.extractUrlFromText(clipText) ?: clipText.trim()
+            if (!FormatUtils.isNetworkUrl(extracted)) {
+                Toast.makeText(this, R.string.invalid_url, Toast.LENGTH_LONG).show()
+                return@setOnClickListener
+            }
+            binding.etStreamUrl.setText(extracted)
+            startActivity(
+                PlayerActivity.createIntent(
+                    context = this,
+                    uriString = extracted,
+                    title = binding.etStreamName.text?.toString().orEmpty().trim(),
+                    userAgent = binding.etUserAgent.text?.toString().orEmpty().trim(),
+                    referer = binding.etReferer.text?.toString().orEmpty().trim(),
+                    cacheMs = prefs.networkCachingMs
+                )
+            )
         }
 
         binding.btnPlayStream.setOnClickListener {

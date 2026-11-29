@@ -1,4 +1,4 @@
-package com.alexvid.player.ui
+package com.sanxvid.player.ui
 
 import android.os.Bundle
 import android.view.LayoutInflater
@@ -10,14 +10,14 @@ import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
-import com.alexvid.player.BuildConfig
-import com.alexvid.player.R
-import com.alexvid.player.data.CacheHelper
-import com.alexvid.player.data.PlayerPreferences
-import com.alexvid.player.databinding.ActivitySettingsBinding
-import com.alexvid.player.databinding.ItemSettingOptionBinding
-import com.alexvid.player.databinding.ItemSettingSwitchBinding
-import com.alexvid.player.model.FormatUtils
+import com.sanxvid.player.BuildConfig
+import com.sanxvid.player.R
+import com.sanxvid.player.data.CacheHelper
+import com.sanxvid.player.data.PlayerPreferences
+import com.sanxvid.player.databinding.ActivitySettingsBinding
+import com.sanxvid.player.databinding.ItemSettingOptionBinding
+import com.sanxvid.player.databinding.ItemSettingSwitchBinding
+import com.sanxvid.player.model.FormatUtils
 import com.google.android.material.card.MaterialCardView
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import kotlinx.coroutines.Dispatchers
@@ -428,7 +428,7 @@ class SettingsActivity : AppCompatActivity() {
         addOption(
             appCard,
             title = "Формат скриншотов",
-            subtitle = "Сохраняются в альбом Галереи Pictures/ALEXVID",
+            subtitle = "Сохраняются в альбом Галереи Pictures/SANXVID",
             value = prefs.screenshotFormat
         ) { tvVal ->
             val values = arrayOf("PNG", "JPEG")
@@ -467,14 +467,14 @@ class SettingsActivity : AppCompatActivity() {
 
         addOption(
             appCard,
-            title = "О приложении ALEXVID",
+            title = "О приложении SANXVID",
             subtitle = "Движок LibVLC 3.6.2 • Все форматы • Онлайн потоки",
             value = "v${BuildConfig.VERSION_NAME}",
             isLast = true
         ) {
             Toast.makeText(
                 this,
-                "ALEXVID v${BuildConfig.VERSION_NAME} (LibVLC 3.6.2)",
+                "SANXVID v${BuildConfig.VERSION_NAME} (LibVLC 3.6.2)",
                 Toast.LENGTH_SHORT
             ).show()
         }

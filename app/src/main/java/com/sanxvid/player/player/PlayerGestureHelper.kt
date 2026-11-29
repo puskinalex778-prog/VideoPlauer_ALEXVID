@@ -1,4 +1,4 @@
-package com.alexvid.player.player
+package com.sanxvid.player.player
 
 import android.content.Context
 import android.view.GestureDetector
