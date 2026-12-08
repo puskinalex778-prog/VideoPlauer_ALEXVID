@@ -143,10 +143,11 @@ object VideoScanner {
 
         val title = displayName.substringBeforeLast('.').ifBlank { displayName }
         val ext = displayName.substringAfterLast('.', "VID").uppercase(Locale.US).take(5)
+        val permanentUri = resolvePermanentMediaStoreUri(context, uri, displayName, sizeBytes) ?: uri
 
         return LocalVideo(
-            id = uri.toString().hashCode().toLong(),
-            uri = uri,
+            id = permanentUri.toString().hashCode().toLong(),
+            uri = permanentUri,
             title = title,
             displayName = displayName,
             folderName = folderName,
@@ -157,5 +158,45 @@ object VideoScanner {
             height = height,
             extension = ext
         )
+    }
+
+    /**
+     * When a video is chosen via Android Photo Picker (content://media/picker/...),
+     * its temporary URI grant can expire after restart. If the file exists in MediaStore,
+     * resolve its permanent MediaStore URI so it always stays playable.
+     */
+    private fun resolvePermanentMediaStoreUri(
+        context: Context,
+        originalUri: Uri,
+        displayName: String,
+        sizeBytes: Long
+    ): Uri? {
+        if (!originalUri.toString().contains("picker", ignoreCase = true)) return null
+        if (displayName.isBlank()) return null
+        return runCatching {
+            val collection = MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+            val selection = if (sizeBytes > 0L) {
+                "${MediaStore.Video.Media.DISPLAY_NAME} = ? AND ${MediaStore.Video.Media.SIZE} = ?"
+            } else {
+                "${MediaStore.Video.Media.DISPLAY_NAME} = ?"
+            }
+            val args = if (sizeBytes > 0L) {
+                arrayOf(displayName, sizeBytes.toString())
+            } else {
+                arrayOf(displayName)
+            }
+            context.contentResolver.query(
+                collection,
+                arrayOf(MediaStore.Video.Media._ID),
+                selection,
+                args,
+                "${MediaStore.Video.Media.DATE_ADDED} DESC"
+            )?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val id = cursor.getLong(0)
+                    ContentUris.withAppendedId(collection, id)
+                } else null
+            }
+        }.getOrNull()
     }
 }

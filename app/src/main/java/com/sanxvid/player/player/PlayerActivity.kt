@@ -74,8 +74,7 @@ class PlayerActivity : AppCompatActivity() {
         const val EXTRA_USER_AGENT = "extra_user_agent"
         const val EXTRA_REFERER = "extra_referer"
         const val EXTRA_CACHE_MS = "extra_cache_ms"
-        const val EXTRA_PLAYLIST_URIS = "extra_playlist_uris"
-        const val EXTRA_PLAYLIST_TITLES = "extra_playlist_titles"
+        const val EXTRA_USE_PLAYLIST_HOLDER = "extra_use_playlist_holder"
         const val EXTRA_PLAYLIST_INDEX = "extra_playlist_index"
 
         fun createIntent(
@@ -89,17 +88,24 @@ class PlayerActivity : AppCompatActivity() {
             playlistTitles: ArrayList<String>? = null,
             playlistIndex: Int = 0
         ): Intent {
+            val hasPlaylist = !playlistUris.isNullOrEmpty()
+            if (hasPlaylist) {
+                PlaylistHolder.set(
+                    uris = playlistUris!!,
+                    titles = playlistTitles ?: emptyList(),
+                    startIndex = playlistIndex
+                )
+            } else {
+                PlaylistHolder.clear()
+            }
             return Intent(context, PlayerActivity::class.java).apply {
                 putExtra(EXTRA_URI, uriString)
                 putExtra(EXTRA_TITLE, title)
                 putExtra(EXTRA_USER_AGENT, userAgent)
                 putExtra(EXTRA_REFERER, referer)
                 putExtra(EXTRA_CACHE_MS, cacheMs)
-                if (playlistUris != null) {
-                    putStringArrayListExtra(EXTRA_PLAYLIST_URIS, playlistUris)
-                    putStringArrayListExtra(EXTRA_PLAYLIST_TITLES, playlistTitles)
-                    putExtra(EXTRA_PLAYLIST_INDEX, playlistIndex)
-                }
+                putExtra(EXTRA_USE_PLAYLIST_HOLDER, hasPlaylist)
+                putExtra(EXTRA_PLAYLIST_INDEX, playlistIndex)
             }
         }
     }
@@ -312,12 +318,28 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private fun handleIntent(intent: Intent) {
-        playlistUris = intent.getStringArrayListExtra(EXTRA_PLAYLIST_URIS) ?: emptyList()
-        playlistTitles = intent.getStringArrayListExtra(EXTRA_PLAYLIST_TITLES) ?: emptyList()
-        playlistIndex = intent.getIntExtra(EXTRA_PLAYLIST_INDEX, 0)
-
+        val useHolder = intent.getBooleanExtra(EXTRA_USE_PLAYLIST_HOLDER, false)
         var uriString = intent.getStringExtra(EXTRA_URI).orEmpty()
         var title = intent.getStringExtra(EXTRA_TITLE).orEmpty()
+
+        if (useHolder && PlaylistHolder.uris.isNotEmpty()) {
+            val idx = intent.getIntExtra(EXTRA_PLAYLIST_INDEX, PlaylistHolder.startIndex)
+                .coerceIn(0, PlaylistHolder.uris.lastIndex)
+            if (uriString.isBlank() || PlaylistHolder.uris[idx] == uriString) {
+                playlistUris = PlaylistHolder.uris
+                playlistTitles = PlaylistHolder.titles
+                playlistIndex = idx
+            } else {
+                playlistUris = emptyList()
+                playlistTitles = emptyList()
+                playlistIndex = 0
+            }
+        } else {
+            playlistUris = emptyList()
+            playlistTitles = emptyList()
+            playlistIndex = 0
+        }
+
         currentUserAgent = intent.getStringExtra(EXTRA_USER_AGENT).orEmpty()
         currentReferer = intent.getStringExtra(EXTRA_REFERER).orEmpty()
         val extraCache = intent.getIntExtra(EXTRA_CACHE_MS, -1)
