@@ -236,6 +236,7 @@ class MainActivity : AppCompatActivity() {
             prefs = prefs,
             onClick = { _, index ->
                 val currentList = videoAdapter.currentItems()
+                if (index !in currentList.indices) return@VideoAdapter
                 val uris = ArrayList(currentList.map { it.uri.toString() })
                 val titles = ArrayList(currentList.map { it.title })
                 startActivity(

@@ -25,6 +25,7 @@ class PlayerPreferences(context: Context) {
         private const val KEY_AUTO_PLAY_NEXT = "auto_play_next"
         private const val KEY_DEFAULT_SPEED = "default_speed"
         private const val KEY_SEEK_STEP_SEC = "seek_step_sec"
+        private const val KEY_REMOTE_SEEK_STEP_SEC = "remote_seek_step_sec"
         private const val KEY_ORIENTATION_MODE = "orientation_mode" // 0=Auto, 1=Landscape, 2=Portrait, 3=System
         private const val KEY_DEFAULT_ASPECT = "default_aspect_index" // 0..5
         private const val KEY_BACKGROUND_PLAY = "background_play"
@@ -260,6 +261,10 @@ class PlayerPreferences(context: Context) {
     var seekStepSeconds: Int
         get() = prefs.getInt(KEY_SEEK_STEP_SEC, 10).coerceIn(3, 120)
         set(value) = prefs.edit().putInt(KEY_SEEK_STEP_SEC, value.coerceIn(3, 120)).apply()
+
+    var remoteSeekStepSeconds: Int
+        get() = prefs.getInt(KEY_REMOTE_SEEK_STEP_SEC, 30).coerceIn(5, 300)
+        set(value) = prefs.edit().putInt(KEY_REMOTE_SEEK_STEP_SEC, value.coerceIn(5, 300)).apply()
 
     var orientationMode: Int
         get() = prefs.getInt(KEY_ORIENTATION_MODE, 0)

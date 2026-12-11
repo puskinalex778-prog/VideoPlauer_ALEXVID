@@ -78,8 +78,8 @@ class SettingsActivity : AppCompatActivity() {
 
         addOption(
             playbackCard,
-            title = "Шаг быстрой перемотки",
-            subtitle = "Для двойного тапа и кнопок перемотки",
+            title = "Шаг быстрой перемотки (экран)",
+            subtitle = "Для двойного тапа и экранных кнопок",
             value = "${prefs.seekStepSeconds} сек"
         ) { tvVal ->
             val steps = intArrayOf(5, 10, 15, 30, 60)
@@ -87,6 +87,21 @@ class SettingsActivity : AppCompatActivity() {
             val cur = steps.indexOf(prefs.seekStepSeconds).coerceAtLeast(1)
             showChoiceDialog("Шаг быстрой перемотки", labels, cur) { idx ->
                 prefs.seekStepSeconds = steps[idx]
+                tvVal.text = labels[idx]
+            }
+        }
+
+        addOption(
+            playbackCard,
+            title = "Шаг перемотки с пульта (ТВ-приставка)",
+            subtitle = "Кнопки Влево/Вправо (удержание ускоряет перемотку)",
+            value = "${prefs.remoteSeekStepSeconds} сек"
+        ) { tvVal ->
+            val steps = intArrayOf(10, 15, 30, 60, 120)
+            val labels = steps.map { "$it сек" }.toTypedArray()
+            val cur = steps.indexOf(prefs.remoteSeekStepSeconds).let { if (it >= 0) it else 2 }
+            showChoiceDialog("Шаг перемотки с пульта", labels, cur) { idx ->
+                prefs.remoteSeekStepSeconds = steps[idx]
                 tvVal.text = labels[idx]
             }
         }

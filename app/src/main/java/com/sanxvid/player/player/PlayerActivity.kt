@@ -21,6 +21,7 @@ import android.os.Looper
 import android.os.ParcelFileDescriptor
 import android.provider.Settings
 import android.util.Rational
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.widget.EditText
@@ -165,6 +166,14 @@ class PlayerActivity : AppCompatActivity() {
             handler.postDelayed(this, 15_000L)
         }
     }
+
+    // Android TV / Remote D-Pad progressive seek state
+    private var remoteSeekActive = false
+    private var remoteSeekHoldStartTimeMs = 0L
+    private var remoteSeekBasePosMs = 0L
+    private var remoteSeekTargetMs = 0L
+    private var remoteSeekDirection = 0 // -1 left, +1 right
+    private val remoteSeekCommitRunnable = Runnable { commitRemoteSeek() }
 
     private val scaleModes = listOf(
         MediaPlayer.ScaleType.SURFACE_BEST_FIT to R.string.scale_best_fit,
@@ -543,7 +552,7 @@ class PlayerActivity : AppCompatActivity() {
                         player.setTime(abLoopStartMs, false)
                         return@runOnUiThread
                     }
-                    if (!isSeekingFromBar) {
+                    if (!isSeekingFromBar && !remoteSeekActive) {
                         binding.tvCurrentTime.text = FormatUtils.formatDuration(time)
                         if (len > 0L) {
                             binding.tvTotalTime.text = FormatUtils.formatDuration(len)
@@ -1413,6 +1422,259 @@ class PlayerActivity : AppCompatActivity() {
     private fun scheduleHideUnlockButton() {
         handler.removeCallbacks(hideUnlockBtnRunnable)
         handler.postDelayed(hideUnlockBtnRunnable, 3000L)
+    }
+
+    // --- Android TV / Remote Control (D-Pad & Media Keys) ---
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val keyCode = event.keyCode
+        val action = event.action
+
+        // Always let system handle Volume & Power keys
+        if (keyCode == KeyEvent.KEYCODE_VOLUME_UP ||
+            keyCode == KeyEvent.KEYCODE_VOLUME_DOWN ||
+            keyCode == KeyEvent.KEYCODE_VOLUME_MUTE
+        ) {
+            return super.dispatchKeyEvent(event)
+        }
+
+        if (action == KeyEvent.ACTION_DOWN) {
+            when (keyCode) {
+                KeyEvent.KEYCODE_DPAD_CENTER,
+                KeyEvent.KEYCODE_ENTER,
+                KeyEvent.KEYCODE_NUMPAD_ENTER,
+                KeyEvent.KEYCODE_SPACE,
+                KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
+                    if (event.repeatCount == 0) {
+                        if (isLocked) {
+                            binding.btnUnlock.visibility = View.VISIBLE
+                            scheduleHideUnlockButton()
+                            return true
+                        }
+                        val wasPlaying = mediaPlayer?.isPlaying == true
+                        togglePlayPause()
+                        val willPlay = !wasPlaying
+                        showOsd(
+                            if (willPlay) R.drawable.ic_play else R.drawable.ic_pause,
+                            if (willPlay) "Воспроизведение" else "Пауза"
+                        )
+                        if (!isReviewModeActive) {
+                            setControlsVisible(true)
+                        }
+                    }
+                    return true
+                }
+
+                KeyEvent.KEYCODE_MEDIA_PLAY -> {
+                    if (event.repeatCount == 0 && mediaPlayer?.isPlaying == false) {
+                        preciseFrameTimeMs = -1.0
+                        mediaPlayer?.play()
+                        showOsd(R.drawable.ic_play, "Воспроизведение")
+                    }
+                    return true
+                }
+
+                KeyEvent.KEYCODE_MEDIA_PAUSE -> {
+                    if (event.repeatCount == 0 && mediaPlayer?.isPlaying == true) {
+                        mediaPlayer?.pause()
+                        showOsd(R.drawable.ic_pause, "Пауза")
+                        if (!isReviewModeActive) setControlsVisible(true)
+                    }
+                    return true
+                }
+
+                KeyEvent.KEYCODE_MEDIA_STOP -> {
+                    if (event.repeatCount == 0) finish()
+                    return true
+                }
+
+                KeyEvent.KEYCODE_DPAD_LEFT,
+                KeyEvent.KEYCODE_MEDIA_REWIND -> {
+                    if (!isLocked) {
+                        handleRemoteSeekKey(direction = -1, repeatCount = event.repeatCount)
+                    }
+                    return true
+                }
+
+                KeyEvent.KEYCODE_DPAD_RIGHT,
+                KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> {
+                    if (!isLocked) {
+                        handleRemoteSeekKey(direction = 1, repeatCount = event.repeatCount)
+                    }
+                    return true
+                }
+
+                KeyEvent.KEYCODE_DPAD_UP -> {
+                    if (event.repeatCount == 0 && !isLocked) {
+                        if (isReviewModeActive) {
+                            isReviewBarVisible = !isReviewBarVisible
+                            updateReviewUiState()
+                        } else {
+                            setControlsVisible(!isControlsVisible)
+                        }
+                    }
+                    return true
+                }
+
+                KeyEvent.KEYCODE_DPAD_DOWN -> {
+                    if (event.repeatCount == 0 && !isLocked) {
+                        if (isControlsVisible) {
+                            setControlsVisible(false)
+                        } else {
+                            showProToolsMenu()
+                        }
+                    }
+                    return true
+                }
+
+                KeyEvent.KEYCODE_MENU,
+                KeyEvent.KEYCODE_INFO -> {
+                    if (event.repeatCount == 0 && !isLocked) {
+                        showProToolsMenu()
+                    }
+                    return true
+                }
+
+                KeyEvent.KEYCODE_CAPTIONS,
+                KeyEvent.KEYCODE_C -> {
+                    if (event.repeatCount == 0 && !isLocked) {
+                        showSubtitlesDialog()
+                    }
+                    return true
+                }
+
+                KeyEvent.KEYCODE_MEDIA_NEXT,
+                KeyEvent.KEYCODE_CHANNEL_UP -> {
+                    if (event.repeatCount == 0 && playlistIndex + 1 < playlistUris.size) {
+                        saveCurrentProgress()
+                        playlistIndex++
+                        updatePlaylistButtons()
+                        playMedia(playlistUris[playlistIndex], playlistTitles.getOrElse(playlistIndex) { "" })
+                    }
+                    return true
+                }
+
+                KeyEvent.KEYCODE_MEDIA_PREVIOUS,
+                KeyEvent.KEYCODE_CHANNEL_DOWN -> {
+                    if (event.repeatCount == 0 && playlistIndex > 0) {
+                        saveCurrentProgress()
+                        playlistIndex--
+                        updatePlaylistButtons()
+                        playMedia(playlistUris[playlistIndex], playlistTitles.getOrElse(playlistIndex) { "" })
+                    }
+                    return true
+                }
+
+                KeyEvent.KEYCODE_BACK -> {
+                    if (event.repeatCount == 0) {
+                        when {
+                            isReviewModeActive -> {
+                                exitReviewAndZoomMode(showNormalControls = false)
+                                return true
+                            }
+
+                            isControlsVisible -> {
+                                setControlsVisible(false)
+                                return true
+                            }
+                        }
+                    }
+                }
+            }
+        } else if (action == KeyEvent.ACTION_UP) {
+            when (keyCode) {
+                KeyEvent.KEYCODE_DPAD_LEFT,
+                KeyEvent.KEYCODE_MEDIA_REWIND,
+                KeyEvent.KEYCODE_DPAD_RIGHT,
+                KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> {
+                    if (remoteSeekActive) {
+                        val heldMs = System.currentTimeMillis() - remoteSeekHoldStartTimeMs
+                        handler.removeCallbacks(remoteSeekCommitRunnable)
+                        if (heldMs > 350L) {
+                            commitRemoteSeek()
+                        } else {
+                            handler.postDelayed(remoteSeekCommitRunnable, 320L)
+                        }
+                    }
+                    return true
+                }
+            }
+        }
+
+        return super.dispatchKeyEvent(event)
+    }
+
+    /**
+     * Progressive remote-control seek:
+     * - Single tap = prefs.remoteSeekStepSeconds (default 30s)
+     * - Holding Left/Right progressively accelerates: 1x -> 2x -> 4x -> 10x!
+     * - Commits a single clean seek on release so online streams never stutter.
+     */
+    private fun handleRemoteSeekKey(direction: Int, repeatCount: Int) {
+        val player = mediaPlayer ?: return
+        val nowMs = System.currentTimeMillis()
+
+        if (!remoteSeekActive || remoteSeekDirection != direction) {
+            remoteSeekActive = true
+            remoteSeekDirection = direction
+            remoteSeekHoldStartTimeMs = nowMs
+            remoteSeekBasePosMs = player.time.coerceAtLeast(0L)
+            remoteSeekTargetMs = remoteSeekBasePosMs
+        } else if (repeatCount == 0) {
+            remoteSeekHoldStartTimeMs = nowMs
+        }
+
+        val heldDurationMs = nowMs - remoteSeekHoldStartTimeMs
+        val baseStepMs = prefs.remoteSeekStepSeconds * 1000L
+
+        val (multiplier, stepMs) = when {
+            repeatCount == 0 -> 1 to baseStepMs
+            heldDurationMs < 1500L -> 1 to baseStepMs
+            heldDurationMs < 3500L -> 2 to (baseStepMs * 2L)
+            heldDurationMs < 6000L -> 4 to (baseStepMs * 4L)
+            else -> 10 to (baseStepMs * 10L)
+        }
+
+        val len = player.length
+        val nextTarget = remoteSeekTargetMs + (direction * stepMs)
+        remoteSeekTargetMs = if (len > 0L) {
+            nextTarget.coerceIn(0L, len)
+        } else {
+            nextTarget.coerceAtLeast(0L)
+        }
+
+        val deltaMs = remoteSeekTargetMs - remoteSeekBasePosMs
+        val sign = if (deltaMs >= 0L) "+" else "-"
+        val speedTag = if (multiplier > 1) "  (×$multiplier)" else ""
+        val totalPart = if (len > 0L) "  /  ${FormatUtils.formatDuration(len)}" else ""
+
+        binding.tvCurrentTime.text = FormatUtils.formatDuration(remoteSeekTargetMs)
+        if (len > 0L) {
+            val pct = ((remoteSeekTargetMs.toDouble() / len.toDouble()) * 1000.0)
+                .roundToInt().coerceIn(0, 1000)
+            binding.seekBar.progress = pct
+        }
+
+        showOsd(
+            iconRes = if (direction > 0) R.drawable.ic_forward_10 else R.drawable.ic_replay_10,
+            primary = FormatUtils.formatDuration(remoteSeekTargetMs),
+            secondary = "$sign${FormatUtils.formatDuration(abs(deltaMs))}$speedTag$totalPart",
+            progress = if (len > 0L) ((remoteSeekTargetMs * 100L) / len).toInt().coerceIn(0, 100) else null,
+            max = 100
+        )
+
+        handler.removeCallbacks(remoteSeekCommitRunnable)
+        handler.postDelayed(remoteSeekCommitRunnable, 450L)
+    }
+
+    private fun commitRemoteSeek() {
+        handler.removeCallbacks(remoteSeekCommitRunnable)
+        if (!remoteSeekActive) return
+        val target = remoteSeekTargetMs
+        remoteSeekActive = false
+        remoteSeekDirection = 0
+        preciseFrameTimeMs = -1.0
+        mediaPlayer?.setTime(target, false)
     }
 
     // --- PRO Tools: Equalizer, Video Filters & Mirror, A-B Loop, Bookmarks, Media Info ---
