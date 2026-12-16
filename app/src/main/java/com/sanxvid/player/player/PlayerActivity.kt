@@ -60,6 +60,7 @@ import org.videolan.libvlc.LibVLC
 import org.videolan.libvlc.Media
 import org.videolan.libvlc.MediaPlayer
 import org.videolan.libvlc.interfaces.IMedia
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -168,6 +169,7 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     // Android TV / Remote D-Pad progressive seek state
+    private var isTvMode = false
     private var remoteSeekActive = false
     private var remoteSeekHoldStartTimeMs = 0L
     private var remoteSeekBasePosMs = 0L
@@ -224,27 +226,150 @@ class PlayerActivity : AppCompatActivity() {
         setContentView(binding.root)
 
         prefs = PlayerPreferences(this)
+        isTvMode = prefs.isTvModeEffective(this)
         audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
         currentScaleIndex = prefs.defaultAspectIndex
         binding.playerRoot.keepScreenOn = prefs.keepScreenOn
 
         applyOrientationPreference()
         setupImmersiveSystemUi()
-        initVlcEngine()
+        try {
+            initVlcEngine()
+        } catch (t: Throwable) {
+            showPlaybackError("Ошибка движка плеера: ${t.localizedMessage ?: t.javaClass.simpleName}")
+        }
         setupControls()
         setupGestures()
         setupReviewControls()
-        handleIntent(intent)
+        applyTvUiMode()
+        try {
+            handleIntent(intent)
+        } catch (t: Throwable) {
+            showPlaybackError("Ошибка открытия видео: ${t.localizedMessage ?: t.javaClass.simpleName}")
+        }
     }
 
     override fun onResume() {
         super.onResume()
         setupImmersiveSystemUi()
+        val newTvMode = prefs.isTvModeEffective(this)
+        if (newTvMode != isTvMode) {
+            isTvMode = newTvMode
+            applyTvUiMode()
+        }
         binding.playerRoot.keepScreenOn = prefs.keepScreenOn
-        mediaPlayer?.setAudioDelay(prefs.defaultAudioDelayMs * 1000L)
+        runCatching { mediaPlayer?.setAudioDelay(prefs.defaultAudioDelayMs * 1000L) }
         updateClockAndBattery()
         handler.removeCallbacks(clockUpdateRunnable)
         handler.postDelayed(clockUpdateRunnable, 15_000L)
+    }
+
+    private fun applyTvUiMode() {
+        val density = resources.displayMetrics.density
+        fun dp(v: Int): Int = (v * density).roundToInt()
+
+        binding.gestureOverlay.isFocusable = false
+        binding.vlcVideoLayout.isFocusable = false
+
+        val topButtons = listOf(
+            binding.btnBack,
+            binding.btnPip,
+            binding.btnRotate,
+            binding.btnProTools,
+            binding.btnPlayerSettings
+        )
+        val bottomButtons = listOf(
+            binding.btnLock,
+            binding.btnScreenshot,
+            binding.btnZoomMode,
+            binding.btnFrameMode,
+            binding.btnBookmarks,
+            binding.btnEqualizer,
+            binding.btnVideoFilter,
+            binding.btnSubtitles,
+            binding.btnAudioTrack,
+            binding.btnRepeat,
+            binding.btnAspectRatio
+        )
+        val centerPillButtons = listOf(
+            binding.btnRewind,
+            binding.btnPlayPause,
+            binding.btnForward,
+            binding.btnUnlock
+        )
+
+        val topSize = dp(if (isTvMode) 56 else 40)
+        val topPad = dp(if (isTvMode) 12 else 8)
+        for (btn in topButtons) {
+            btn.isFocusable = true
+            btn.setBackgroundResource(R.drawable.bg_tv_focus_selector)
+            btn.setPadding(topPad, topPad, topPad, topPad)
+            btn.scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
+            btn.layoutParams = btn.layoutParams.apply {
+                width = topSize
+                height = topSize
+            }
+        }
+
+        binding.btnSpeed.isFocusable = true
+        binding.btnSpeed.setBackgroundResource(R.drawable.bg_tv_osd_selector)
+        binding.btnSpeed.textSize = if (isTvMode) 16f else 13f
+        binding.btnSpeed.layoutParams = binding.btnSpeed.layoutParams.apply {
+            height = dp(if (isTvMode) 48 else 36)
+        }
+        binding.tvVideoTitle.textSize = if (isTvMode) 20f else 16f
+
+        val playSize = dp(if (isTvMode) 92 else 68)
+        val playPad = dp(if (isTvMode) 22 else 16)
+        val skipSize = dp(if (isTvMode) 72 else 52)
+        val skipPad = dp(if (isTvMode) 16 else 12)
+        val prevNextSize = dp(if (isTvMode) 64 else 46)
+
+        for (btn in centerPillButtons) {
+            btn.isFocusable = true
+            btn.setBackgroundResource(R.drawable.bg_tv_osd_selector)
+        }
+        binding.btnPlayPause.setPadding(playPad, playPad, playPad, playPad)
+        binding.btnPlayPause.layoutParams = binding.btnPlayPause.layoutParams.apply {
+            width = playSize
+            height = playSize
+        }
+        for (btn in listOf(binding.btnRewind, binding.btnForward)) {
+            btn.setPadding(skipPad, skipPad, skipPad, skipPad)
+            btn.layoutParams = btn.layoutParams.apply {
+                width = skipSize
+                height = skipSize
+            }
+        }
+        for (btn in listOf(binding.btnPrevVideo, binding.btnNextVideo)) {
+            btn.isFocusable = true
+            btn.setBackgroundResource(R.drawable.bg_tv_focus_selector)
+            btn.setPadding(topPad, topPad, topPad, topPad)
+            btn.scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
+            btn.layoutParams = btn.layoutParams.apply {
+                width = prevNextSize
+                height = prevNextSize
+            }
+        }
+
+        val bottomSize = dp(if (isTvMode) 58 else 42)
+        val bottomPad = dp(if (isTvMode) 12 else 8)
+        for (btn in bottomButtons) {
+            btn.isFocusable = true
+            btn.setBackgroundResource(R.drawable.bg_tv_focus_selector)
+            btn.setPadding(bottomPad, bottomPad, bottomPad, bottomPad)
+            btn.scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
+            btn.layoutParams = btn.layoutParams.apply {
+                width = bottomSize
+                height = bottomSize
+            }
+        }
+
+        binding.seekBar.isFocusable = true
+        binding.tvCurrentTime.textSize = if (isTvMode) 16f else 12f
+        binding.tvTotalTime.textSize = if (isTvMode) 16f else 12f
+        binding.btnErrorRetry.isFocusable = true
+        binding.btnErrorClose.isFocusable = true
     }
 
     private fun updateClockAndBattery() {
@@ -420,57 +545,71 @@ class PlayerActivity : AppCompatActivity() {
         binding.tvCurrentTime.text = "00:00"
         binding.tvTotalTime.text = "00:00"
 
-        player.stop()
+        runCatching { player.stop() }
         closeActivePfd()
 
         val uri = Uri.parse(uriString)
+        var resolvedLocalPath: String? = null
         val media: Media = try {
             if (uri.scheme == "content") {
-                val pfd = contentResolver.openFileDescriptor(uri, "r")
-                    ?: throw IllegalStateException("Cannot open content descriptor")
-                activePfd = pfd
-                Media(vlc, pfd.fileDescriptor)
+                val localPath = VideoScanner.resolveReadableFilePath(this, uri)
+                if (!localPath.isNullOrBlank()) {
+                    resolvedLocalPath = localPath
+                    Media(vlc, localPath)
+                } else {
+                    val pfd = contentResolver.openFileDescriptor(uri, "r")
+                        ?: throw IllegalStateException("Cannot open content descriptor")
+                    activePfd = pfd
+                    Media(vlc, pfd.fileDescriptor)
+                }
             } else {
                 Media(vlc, uri)
             }
         } catch (se: SecurityException) {
             showPlaybackError("Доступ к файлу истёк — выберите его снова из Галереи")
             return
-        } catch (e: Exception) {
-            showPlaybackError(e.localizedMessage)
+        } catch (t: Throwable) {
+            showPlaybackError(t.localizedMessage ?: t.javaClass.simpleName)
             return
         }
 
-        when (prefs.hwDecodingMode) {
-            0 -> media.setHWDecoderEnabled(true, false)
-            1 -> media.setHWDecoderEnabled(true, true)
-            2 -> media.setHWDecoderEnabled(false, false)
-        }
+        try {
+            when (prefs.hwDecodingMode) {
+                0 -> media.setHWDecoderEnabled(true, false)
+                1 -> media.setHWDecoderEnabled(true, true)
+                2 -> media.setHWDecoderEnabled(false, false)
+            }
 
-        media.addOption(":network-caching=$currentCacheMs")
-        media.addOption(":file-caching=500")
-        media.addOption(":live-caching=$currentCacheMs")
-        val effectiveUa = currentUserAgent.ifBlank { prefs.defaultUserAgent }
-        if (effectiveUa.isNotBlank()) {
-            media.addOption(":http-user-agent=$effectiveUa")
-        }
-        if (currentReferer.isNotBlank()) {
-            media.addOption(":http-referrer=$currentReferer")
-        }
+            media.addOption(":network-caching=$currentCacheMs")
+            media.addOption(":file-caching=500")
+            media.addOption(":live-caching=$currentCacheMs")
+            val effectiveUa = currentUserAgent.ifBlank { prefs.defaultUserAgent }
+            if (effectiveUa.isNotBlank()) {
+                media.addOption(":http-user-agent=$effectiveUa")
+            }
+            if (currentReferer.isNotBlank()) {
+                media.addOption(":http-referrer=$currentReferer")
+            }
 
-        player.media = media
-        media.release()
-        player.rate = normalPlaybackRate
-        player.setVolume(softwareVolumeBoost)
-        player.setAudioDelay(prefs.defaultAudioDelayMs * 1000L)
-        applySavedEqualizer()
-        clearAbLoop()
-        player.play()
+            player.media = media
+            media.release()
+            player.rate = normalPlaybackRate
+            player.setVolume(softwareVolumeBoost)
+            runCatching { player.setAudioDelay(prefs.defaultAudioDelayMs * 1000L) }
+            runCatching { applySavedEqualizer() }
+            clearAbLoop()
+            player.play()
+        } catch (t: Throwable) {
+            runCatching { media.release() }
+            showPlaybackError(t.localizedMessage ?: t.javaClass.simpleName)
+            return
+        }
 
         if (!isOnlineStream && prefs.subtitleAutoLoad) {
-            val companionSubs = SubtitleHelper.findCompanionSubtitles(uri)
+            val subSearchUri = resolvedLocalPath?.let { Uri.fromFile(File(it)) } ?: uri
+            val companionSubs = SubtitleHelper.findCompanionSubtitles(subSearchUri)
             companionSubs.firstOrNull()?.let { subUri ->
-                player.addSlave(IMedia.Slave.Type.Subtitle, subUri, true)
+                runCatching { player.addSlave(IMedia.Slave.Type.Subtitle, subUri, true) }
             }
         }
 
@@ -1402,12 +1541,24 @@ class PlayerActivity : AppCompatActivity() {
         handler.postDelayed(hideOsdRunnable, 1300L)
     }
 
-    private fun setControlsVisible(visible: Boolean) {
+    private fun setControlsVisible(visible: Boolean, focusTarget: View? = null) {
         isControlsVisible = visible
         binding.layoutControls.visibility = if (visible) View.VISIBLE else View.GONE
         handler.removeCallbacks(hideControlsRunnable)
-        if (visible && mediaPlayer?.isPlaying == true) {
-            scheduleHideControls()
+        if (visible) {
+            if (isTvMode || focusTarget != null) {
+                val target = focusTarget ?: binding.btnPlayPause
+                target.post {
+                    if (isControlsVisible) {
+                        target.requestFocus()
+                    }
+                }
+            }
+            if (mediaPlayer?.isPlaying == true) {
+                scheduleHideControls()
+            }
+        } else {
+            currentFocus?.clearFocus()
         }
     }
 
@@ -1438,19 +1589,19 @@ class PlayerActivity : AppCompatActivity() {
             return super.dispatchKeyEvent(event)
         }
 
+        // If error overlay is visible, let D-Pad navigate Retry / Close naturally
+        if (binding.layoutError.visibility == View.VISIBLE) {
+            if (action == KeyEvent.ACTION_DOWN && binding.layoutError.findFocus() == null) {
+                binding.btnErrorRetry.requestFocus()
+            }
+            return super.dispatchKeyEvent(event)
+        }
+
+        // Dedicated media transport keys always work regardless of HUD visibility
         if (action == KeyEvent.ACTION_DOWN) {
             when (keyCode) {
-                KeyEvent.KEYCODE_DPAD_CENTER,
-                KeyEvent.KEYCODE_ENTER,
-                KeyEvent.KEYCODE_NUMPAD_ENTER,
-                KeyEvent.KEYCODE_SPACE,
                 KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
-                    if (event.repeatCount == 0) {
-                        if (isLocked) {
-                            binding.btnUnlock.visibility = View.VISIBLE
-                            scheduleHideUnlockButton()
-                            return true
-                        }
+                    if (event.repeatCount == 0 && !isLocked) {
                         val wasPlaying = mediaPlayer?.isPlaying == true
                         togglePlayPause()
                         val willPlay = !wasPlaying
@@ -1458,9 +1609,7 @@ class PlayerActivity : AppCompatActivity() {
                             if (willPlay) R.drawable.ic_play else R.drawable.ic_pause,
                             if (willPlay) "Воспроизведение" else "Пауза"
                         )
-                        if (!isReviewModeActive) {
-                            setControlsVisible(true)
-                        }
+                        if (!isReviewModeActive) setControlsVisible(true, binding.btnPlayPause)
                     }
                     return true
                 }
@@ -1478,7 +1627,7 @@ class PlayerActivity : AppCompatActivity() {
                     if (event.repeatCount == 0 && mediaPlayer?.isPlaying == true) {
                         mediaPlayer?.pause()
                         showOsd(R.drawable.ic_pause, "Пауза")
-                        if (!isReviewModeActive) setControlsVisible(true)
+                        if (!isReviewModeActive) setControlsVisible(true, binding.btnPlayPause)
                     }
                     return true
                 }
@@ -1488,42 +1637,13 @@ class PlayerActivity : AppCompatActivity() {
                     return true
                 }
 
-                KeyEvent.KEYCODE_DPAD_LEFT,
                 KeyEvent.KEYCODE_MEDIA_REWIND -> {
-                    if (!isLocked) {
-                        handleRemoteSeekKey(direction = -1, repeatCount = event.repeatCount)
-                    }
+                    if (!isLocked) handleRemoteSeekKey(direction = -1, repeatCount = event.repeatCount)
                     return true
                 }
 
-                KeyEvent.KEYCODE_DPAD_RIGHT,
                 KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> {
-                    if (!isLocked) {
-                        handleRemoteSeekKey(direction = 1, repeatCount = event.repeatCount)
-                    }
-                    return true
-                }
-
-                KeyEvent.KEYCODE_DPAD_UP -> {
-                    if (event.repeatCount == 0 && !isLocked) {
-                        if (isReviewModeActive) {
-                            isReviewBarVisible = !isReviewBarVisible
-                            updateReviewUiState()
-                        } else {
-                            setControlsVisible(!isControlsVisible)
-                        }
-                    }
-                    return true
-                }
-
-                KeyEvent.KEYCODE_DPAD_DOWN -> {
-                    if (event.repeatCount == 0 && !isLocked) {
-                        if (isControlsVisible) {
-                            setControlsVisible(false)
-                        } else {
-                            showProToolsMenu()
-                        }
-                    }
+                    if (!isLocked) handleRemoteSeekKey(direction = 1, repeatCount = event.repeatCount)
                     return true
                 }
 
@@ -1564,44 +1684,169 @@ class PlayerActivity : AppCompatActivity() {
                     }
                     return true
                 }
-
-                KeyEvent.KEYCODE_BACK -> {
-                    if (event.repeatCount == 0) {
-                        when {
-                            isReviewModeActive -> {
-                                exitReviewAndZoomMode(showNormalControls = false)
-                                return true
-                            }
-
-                            isControlsVisible -> {
-                                setControlsVisible(false)
-                                return true
-                            }
-                        }
-                    }
-                }
             }
         } else if (action == KeyEvent.ACTION_UP) {
+            if (keyCode == KeyEvent.KEYCODE_MEDIA_REWIND || keyCode == KeyEvent.KEYCODE_MEDIA_FAST_FORWARD) {
+                finishRemoteSeekOnRelease()
+                return true
+            }
+        }
+
+        // --- STATE A: HUD Pause / Controls Menu IS VISIBLE ---
+        // Let D-Pad arrows & OK move freely across ALL menu buttons (Top bar, Center, SeekBar, Bottom bar)!
+        if (isControlsVisible && !isLocked && !isReviewModeActive) {
+            if (action == KeyEvent.ACTION_DOWN) {
+                when (keyCode) {
+                    KeyEvent.KEYCODE_BACK -> {
+                        if (event.repeatCount == 0) {
+                            setControlsVisible(false)
+                        }
+                        return true
+                    }
+
+                    KeyEvent.KEYCODE_DPAD_UP,
+                    KeyEvent.KEYCODE_DPAD_DOWN,
+                    KeyEvent.KEYCODE_DPAD_LEFT,
+                    KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                        scheduleHideControls()
+                        val focused = binding.layoutControls.findFocus()
+                        if (focused == null) {
+                            binding.btnPlayPause.requestFocus()
+                            return true
+                        }
+                        // If SeekBar is focused and user presses Left/Right, seek smoothly by remote step
+                        if (focused == binding.seekBar &&
+                            (keyCode == KeyEvent.KEYCODE_DPAD_LEFT || keyCode == KeyEvent.KEYCODE_DPAD_RIGHT)
+                        ) {
+                            handleRemoteSeekKey(
+                                direction = if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) 1 else -1,
+                                repeatCount = event.repeatCount
+                            )
+                            return true
+                        }
+                        return super.dispatchKeyEvent(event)
+                    }
+
+                    KeyEvent.KEYCODE_DPAD_CENTER,
+                    KeyEvent.KEYCODE_ENTER,
+                    KeyEvent.KEYCODE_NUMPAD_ENTER,
+                    KeyEvent.KEYCODE_SPACE -> {
+                        scheduleHideControls()
+                        val focused = binding.layoutControls.findFocus()
+                        if (focused == null || focused == binding.seekBar) {
+                            if (event.repeatCount == 0) {
+                                binding.btnPlayPause.requestFocus()
+                                togglePlayPause()
+                            }
+                            return true
+                        }
+                        return super.dispatchKeyEvent(event)
+                    }
+                }
+            } else if (action == KeyEvent.ACTION_UP) {
+                if (remoteSeekActive &&
+                    (keyCode == KeyEvent.KEYCODE_DPAD_LEFT || keyCode == KeyEvent.KEYCODE_DPAD_RIGHT)
+                ) {
+                    finishRemoteSeekOnRelease()
+                    return true
+                }
+            }
+            return super.dispatchKeyEvent(event)
+        }
+
+        // --- STATE B: HUD is HIDDEN (Fullscreen playback) ---
+        // Direct remote shortcuts: OK = Pause + open menu, Left/Right = 30s progressive seek, Up/Down = open menu!
+        if (action == KeyEvent.ACTION_DOWN) {
             when (keyCode) {
-                KeyEvent.KEYCODE_DPAD_LEFT,
-                KeyEvent.KEYCODE_MEDIA_REWIND,
-                KeyEvent.KEYCODE_DPAD_RIGHT,
-                KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> {
-                    if (remoteSeekActive) {
-                        val heldMs = System.currentTimeMillis() - remoteSeekHoldStartTimeMs
-                        handler.removeCallbacks(remoteSeekCommitRunnable)
-                        if (heldMs > 350L) {
-                            commitRemoteSeek()
-                        } else {
-                            handler.postDelayed(remoteSeekCommitRunnable, 320L)
+                KeyEvent.KEYCODE_DPAD_CENTER,
+                KeyEvent.KEYCODE_ENTER,
+                KeyEvent.KEYCODE_NUMPAD_ENTER,
+                KeyEvent.KEYCODE_SPACE -> {
+                    if (event.repeatCount == 0) {
+                        if (isLocked) {
+                            binding.btnUnlock.visibility = View.VISIBLE
+                            binding.btnUnlock.requestFocus()
+                            scheduleHideUnlockButton()
+                            return true
+                        }
+                        val wasPlaying = mediaPlayer?.isPlaying == true
+                        togglePlayPause()
+                        val willPlay = !wasPlaying
+                        showOsd(
+                            if (willPlay) R.drawable.ic_play else R.drawable.ic_pause,
+                            if (willPlay) "Воспроизведение" else "Пауза"
+                        )
+                        if (!isReviewModeActive) {
+                            setControlsVisible(true, binding.btnPlayPause)
                         }
                     }
                     return true
                 }
+
+                KeyEvent.KEYCODE_DPAD_LEFT -> {
+                    if (!isLocked) {
+                        handleRemoteSeekKey(direction = -1, repeatCount = event.repeatCount)
+                    }
+                    return true
+                }
+
+                KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                    if (!isLocked) {
+                        handleRemoteSeekKey(direction = 1, repeatCount = event.repeatCount)
+                    }
+                    return true
+                }
+
+                KeyEvent.KEYCODE_DPAD_UP -> {
+                    if (event.repeatCount == 0 && !isLocked) {
+                        if (isReviewModeActive) {
+                            isReviewBarVisible = !isReviewBarVisible
+                            updateReviewUiState()
+                        } else {
+                            setControlsVisible(true, binding.btnPlayPause)
+                        }
+                    }
+                    return true
+                }
+
+                KeyEvent.KEYCODE_DPAD_DOWN -> {
+                    if (event.repeatCount == 0 && !isLocked) {
+                        if (isReviewModeActive) {
+                            isReviewBarVisible = !isReviewBarVisible
+                            updateReviewUiState()
+                        } else {
+                            setControlsVisible(true, binding.btnSubtitles)
+                        }
+                    }
+                    return true
+                }
+
+                KeyEvent.KEYCODE_BACK -> {
+                    if (event.repeatCount == 0 && isReviewModeActive) {
+                        exitReviewAndZoomMode(showNormalControls = false)
+                        return true
+                    }
+                }
+            }
+        } else if (action == KeyEvent.ACTION_UP) {
+            if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT || keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                finishRemoteSeekOnRelease()
+                return true
             }
         }
 
         return super.dispatchKeyEvent(event)
+    }
+
+    private fun finishRemoteSeekOnRelease() {
+        if (!remoteSeekActive) return
+        val heldMs = System.currentTimeMillis() - remoteSeekHoldStartTimeMs
+        handler.removeCallbacks(remoteSeekCommitRunnable)
+        if (heldMs > 350L) {
+            commitRemoteSeek()
+        } else {
+            handler.postDelayed(remoteSeekCommitRunnable, 320L)
+        }
     }
 
     /**

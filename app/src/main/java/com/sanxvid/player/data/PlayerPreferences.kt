@@ -1,6 +1,9 @@
 package com.sanxvid.player.data
 
+import android.app.UiModeManager
 import android.content.Context
+import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.net.Uri
 import com.sanxvid.player.model.HistoryItem
 import com.sanxvid.player.model.LocalVideo
@@ -26,6 +29,7 @@ class PlayerPreferences(context: Context) {
         private const val KEY_DEFAULT_SPEED = "default_speed"
         private const val KEY_SEEK_STEP_SEC = "seek_step_sec"
         private const val KEY_REMOTE_SEEK_STEP_SEC = "remote_seek_step_sec"
+        private const val KEY_TV_MODE = "tv_mode" // 0=Auto, 1=Always On, 2=Off
         private const val KEY_ORIENTATION_MODE = "orientation_mode" // 0=Auto, 1=Landscape, 2=Portrait, 3=System
         private const val KEY_DEFAULT_ASPECT = "default_aspect_index" // 0..5
         private const val KEY_BACKGROUND_PLAY = "background_play"
@@ -265,6 +269,28 @@ class PlayerPreferences(context: Context) {
     var remoteSeekStepSeconds: Int
         get() = prefs.getInt(KEY_REMOTE_SEEK_STEP_SEC, 30).coerceIn(5, 300)
         set(value) = prefs.edit().putInt(KEY_REMOTE_SEEK_STEP_SEC, value.coerceIn(5, 300)).apply()
+
+    // 0 = Auto-detect TV, 1 = Force TV Mode On, 2 = Off
+    var tvMode: Int
+        get() = prefs.getInt(KEY_TV_MODE, 0).coerceIn(0, 2)
+        set(value) = prefs.edit().putInt(KEY_TV_MODE, value.coerceIn(0, 2)).apply()
+
+    fun isTvModeEffective(context: Context): Boolean {
+        return when (tvMode) {
+            1 -> true
+            2 -> false
+            else -> isTvHardware(context)
+        }
+    }
+
+    fun isTvHardware(context: Context): Boolean {
+        val uiMode = context.getSystemService(Context.UI_MODE_SERVICE) as? UiModeManager
+        if (uiMode?.currentModeType == Configuration.UI_MODE_TYPE_TELEVISION) return true
+        val pm = context.packageManager
+        @Suppress("DEPRECATION")
+        return pm.hasSystemFeature(PackageManager.FEATURE_LEANBACK) ||
+            pm.hasSystemFeature(PackageManager.FEATURE_TELEVISION)
+    }
 
     var orientationMode: Int
         get() = prefs.getInt(KEY_ORIENTATION_MODE, 0)

@@ -7,6 +7,7 @@ import android.net.Uri
 import android.provider.MediaStore
 import android.provider.OpenableColumns
 import com.sanxvid.player.model.LocalVideo
+import java.io.File
 import java.util.Locale
 
 object VideoScanner {
@@ -97,6 +98,38 @@ object VideoScanner {
         }
         val last = uri.lastPathSegment?.substringAfterLast('/')?.substringBefore('?')
         return last?.takeIf { it.isNotBlank() } ?: uri.toString()
+    }
+
+    /**
+     * Resolves a directly readable local filesystem path for MediaStore content:// URIs
+     * when available. Passing a direct file path to LibVLC avoids FUSE FileDescriptor
+     * crashes on some Android devices and enables automatic subtitle detection.
+     */
+    fun resolveReadableFilePath(context: Context, uri: Uri): String? {
+        if (uri.scheme == "file") {
+            val p = uri.path ?: return null
+            return if (File(p).let { it.exists() && it.isFile && it.canRead() }) p else null
+        }
+        if (uri.scheme != "content") return null
+        return runCatching {
+            @Suppress("DEPRECATION")
+            val dataColName = MediaStore.Video.Media.DATA
+            context.contentResolver.query(uri, arrayOf(dataColName), null, null, null)?.use { c ->
+                if (c.moveToFirst()) {
+                    val idx = c.getColumnIndex(dataColName)
+                    if (idx >= 0) {
+                        val path = c.getString(idx)
+                        if (!path.isNullOrBlank()) {
+                            val f = File(path)
+                            if (f.exists() && f.isFile && f.canRead()) {
+                                return@runCatching path
+                            }
+                        }
+                    }
+                }
+            }
+            null
+        }.getOrNull()
     }
 
     /**

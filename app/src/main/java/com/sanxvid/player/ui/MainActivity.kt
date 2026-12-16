@@ -234,21 +234,44 @@ class MainActivity : AppCompatActivity() {
     private fun setupVideosTab() {
         videoAdapter = VideoAdapter(
             prefs = prefs,
-            onClick = { _, index ->
-                val currentList = videoAdapter.currentItems()
-                if (index !in currentList.indices) return@VideoAdapter
-                val uris = ArrayList(currentList.map { it.uri.toString() })
-                val titles = ArrayList(currentList.map { it.title })
-                startActivity(
-                    PlayerActivity.createIntent(
-                        context = this,
-                        uriString = uris[index],
-                        title = titles[index],
-                        playlistUris = uris,
-                        playlistTitles = titles,
-                        playlistIndex = index
-                    )
-                )
+            onClick = { video, index ->
+                try {
+                    val currentList = videoAdapter.currentItems()
+                    val safeIndex = if (index in currentList.indices && currentList[index].uri == video.uri) {
+                        index
+                    } else {
+                        currentList.indexOfFirst { it.uri == video.uri }.coerceAtLeast(0)
+                    }
+                    val uris = ArrayList<String>(currentList.size)
+                    val titles = ArrayList<String>(currentList.size)
+                    for (item in currentList) {
+                        uris.add(item.uri.toString())
+                        titles.add(item.title)
+                    }
+                    val intent = if (uris.isNotEmpty() && safeIndex in uris.indices) {
+                        PlayerActivity.createIntent(
+                            context = this,
+                            uriString = uris[safeIndex],
+                            title = titles[safeIndex],
+                            playlistUris = uris,
+                            playlistTitles = titles,
+                            playlistIndex = safeIndex
+                        )
+                    } else {
+                        PlayerActivity.createIntent(
+                            context = this,
+                            uriString = video.uri.toString(),
+                            title = video.title
+                        )
+                    }
+                    startActivity(intent)
+                } catch (t: Throwable) {
+                    Toast.makeText(
+                        this,
+                        "Ошибка открытия видео: ${t.javaClass.simpleName}: ${t.localizedMessage ?: ""}",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
             },
             onLongClick = { video ->
                 if (video.folderName == "Из галереи") {

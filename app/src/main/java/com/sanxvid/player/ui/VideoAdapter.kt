@@ -69,8 +69,22 @@ class VideoAdapter(
                 .transition(DrawableTransitionOptions.withCrossFade(150))
                 .into(binding.ivThumbnail)
 
+            binding.root.isFocusable = true
+            binding.root.setOnFocusChangeListener { v, hasFocus ->
+                val card = v as? com.google.android.material.card.MaterialCardView ?: return@setOnFocusChangeListener
+                val strokeColor = androidx.core.content.ContextCompat.getColor(
+                    v.context,
+                    if (hasFocus) R.color.accent_cyan else R.color.bg_card_stroke
+                )
+                card.strokeColor = strokeColor
+                card.strokeWidth = ((if (hasFocus) 2.5f else 1f) * v.resources.displayMetrics.density).toInt()
+                v.scaleX = if (hasFocus) 1.02f else 1.0f
+                v.scaleY = if (hasFocus) 1.02f else 1.0f
+            }
+
             binding.root.setOnClickListener {
-                onClick(video, position)
+                val pos = bindingAdapterPosition
+                onClick(video, if (pos >= 0) pos else position)
             }
             binding.root.setOnLongClickListener {
                 onLongClick?.invoke(video)

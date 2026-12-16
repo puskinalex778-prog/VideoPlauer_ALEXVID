@@ -93,6 +93,23 @@ class SettingsActivity : AppCompatActivity() {
 
         addOption(
             playbackCard,
+            title = "Режим ТВ (крупные кнопки и пульт)",
+            subtitle = if (prefs.isTvHardware(this)) {
+                "Обнаружен ТВ / приставка • Крупные кнопки и навигация по меню пультом"
+            } else {
+                "Автоматически для ТВ или включите вручную для крупных кнопок и пульта"
+            },
+            value = tvModeLabel(prefs.tvMode)
+        ) { tvVal ->
+            val labels = arrayOf("Авто (определять ТВ)", "Всегда включён (крупные кнопки)", "Выключен")
+            showChoiceDialog("Режим ТВ и пульт ДУ", labels, prefs.tvMode) { idx ->
+                prefs.tvMode = idx
+                tvVal.text = tvModeLabel(idx)
+            }
+        }
+
+        addOption(
+            playbackCard,
             title = "Шаг перемотки с пульта (ТВ-приставка)",
             subtitle = "Кнопки Влево/Вправо (удержание ускоряет перемотку)",
             value = "${prefs.remoteSeekStepSeconds} сек"
@@ -600,6 +617,12 @@ class SettingsActivity : AppCompatActivity() {
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
     // --- Formatters ---
+
+    private fun tvModeLabel(mode: Int) = when (mode) {
+        1 -> "Включён"
+        2 -> "Выключен"
+        else -> if (prefs.isTvHardware(this)) "Авто (ТВ)" else "Авто"
+    }
 
     private fun orientationLabel(mode: Int) = when (mode) {
         1 -> "Горизонтальная"
