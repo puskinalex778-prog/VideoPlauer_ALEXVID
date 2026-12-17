@@ -177,6 +177,10 @@ class PlayerActivity : AppCompatActivity() {
     private var remoteSeekDirection = 0 // -1 left, +1 right
     private val remoteSeekCommitRunnable = Runnable { commitRemoteSeek() }
 
+    // TV Screensaver idle timer state
+    private var isScreensaverActive = false
+    private val screensaverRunnable = Runnable { showTvScreensaver() }
+
     private val scaleModes = listOf(
         MediaPlayer.ScaleType.SURFACE_BEST_FIT to R.string.scale_best_fit,
         MediaPlayer.ScaleType.SURFACE_FIT_SCREEN to R.string.scale_fit_screen,
@@ -262,6 +266,56 @@ class PlayerActivity : AppCompatActivity() {
         updateClockAndBattery()
         handler.removeCallbacks(clockUpdateRunnable)
         handler.postDelayed(clockUpdateRunnable, 15_000L)
+        if (mediaPlayer?.isPlaying != true) {
+            scheduleTvScreensaver()
+        }
+    }
+
+    private fun scheduleTvScreensaver() {
+        handler.removeCallbacks(screensaverRunnable)
+        if (!isTvMode || isScreensaverActive) return
+        val mins = prefs.screensaverTimeoutMinutes
+        if (mins <= 0) return
+        // Only trigger screensaver when video is paused / stopped / error (never during playback)
+        if (mediaPlayer?.isPlaying == true) return
+        val inPip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode
+        if (inPip) return
+        handler.postDelayed(screensaverRunnable, mins * 60_000L)
+    }
+
+    private fun cancelTvScreensaverTimer() {
+        handler.removeCallbacks(screensaverRunnable)
+    }
+
+    private fun showTvScreensaver() {
+        if (!isTvMode || isFinishing || isDestroyed) return
+        if (mediaPlayer?.isPlaying == true) return
+        val inPip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode
+        if (inPip) return
+        isScreensaverActive = true
+        val modeIdx = prefs.pickNextScreensaverIndex()
+        val mode = if (modeIdx == 0) TvScreensaverView.Mode.FISH else TvScreensaverView.Mode.BROKEN_ROACH
+        binding.tvScreensaverView.start(mode)
+    }
+
+    private fun dismissTvScreensaver() {
+        if (!isScreensaverActive) return
+        isScreensaverActive = false
+        binding.tvScreensaverView.stop()
+        scheduleTvScreensaver()
+    }
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (isScreensaverActive) {
+            if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
+                dismissTvScreensaver()
+            }
+            return true
+        }
+        if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
+            scheduleTvScreensaver()
+        }
+        return super.dispatchTouchEvent(ev)
     }
 
     private fun applyTvUiMode() {
@@ -653,6 +707,8 @@ class PlayerActivity : AppCompatActivity() {
                 }
 
                 MediaPlayer.Event.Playing -> {
+                    cancelTvScreensaverTimer()
+                    if (isScreensaverActive) dismissTvScreensaver()
                     binding.layoutBuffering.visibility = View.GONE
                     binding.layoutError.visibility = View.GONE
                     preciseFrameTimeMs = -1.0
@@ -670,6 +726,7 @@ class PlayerActivity : AppCompatActivity() {
                     binding.btnReviewPlayPause.setImageResource(R.drawable.ic_play)
                     handler.removeCallbacks(hideControlsRunnable)
                     updateReviewTimecode(if (preciseFrameTimeMs >= 0.0) preciseFrameTimeMs.roundToLong() else player.time)
+                    scheduleTvScreensaver()
                 }
 
                 MediaPlayer.Event.LengthChanged -> {
@@ -1580,6 +1637,17 @@ class PlayerActivity : AppCompatActivity() {
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         val keyCode = event.keyCode
         val action = event.action
+
+        // If TV screensaver is active, ANY remote key wakes up the screen without triggering side effects
+        if (isScreensaverActive) {
+            if (action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                dismissTvScreensaver()
+            }
+            return true
+        }
+        if (action == KeyEvent.ACTION_DOWN) {
+            scheduleTvScreensaver()
+        }
 
         // Always let system handle Volume & Power keys
         if (keyCode == KeyEvent.KEYCODE_VOLUME_UP ||
@@ -2824,6 +2892,11 @@ class PlayerActivity : AppCompatActivity() {
 
     override fun onPause() {
         super.onPause()
+        cancelTvScreensaverTimer()
+        if (isScreensaverActive) {
+            isScreensaverActive = false
+            binding.tvScreensaverView.stop()
+        }
         handler.removeCallbacks(clockUpdateRunnable)
         stopFrameAutoRepeat()
         saveCurrentProgress()

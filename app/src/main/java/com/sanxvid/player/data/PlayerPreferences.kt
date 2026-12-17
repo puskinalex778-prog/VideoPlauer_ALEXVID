@@ -30,6 +30,9 @@ class PlayerPreferences(context: Context) {
         private const val KEY_SEEK_STEP_SEC = "seek_step_sec"
         private const val KEY_REMOTE_SEEK_STEP_SEC = "remote_seek_step_sec"
         private const val KEY_TV_MODE = "tv_mode" // 0=Auto, 1=Always On, 2=Off
+        private const val KEY_SCREENSAVER_MINUTES = "screensaver_minutes" // 0=Off, default 5
+        private const val KEY_SCREENSAVER_STYLE = "screensaver_style" // 0=Random, 1=Fish, 2=Broken+Roach
+        private const val KEY_LAST_SCREENSAVER = "last_screensaver_shown" // -1=none, 0=Fish, 1=Broken+Roach
         private const val KEY_ORIENTATION_MODE = "orientation_mode" // 0=Auto, 1=Landscape, 2=Portrait, 3=System
         private const val KEY_DEFAULT_ASPECT = "default_aspect_index" // 0..5
         private const val KEY_BACKGROUND_PLAY = "background_play"
@@ -274,6 +277,38 @@ class PlayerPreferences(context: Context) {
     var tvMode: Int
         get() = prefs.getInt(KEY_TV_MODE, 0).coerceIn(0, 2)
         set(value) = prefs.edit().putInt(KEY_TV_MODE, value.coerceIn(0, 2)).apply()
+
+    // TV Screensaver timeout in minutes (0 = Off, default = 5 min)
+    var screensaverTimeoutMinutes: Int
+        get() = prefs.getInt(KEY_SCREENSAVER_MINUTES, 5).coerceIn(0, 60)
+        set(value) = prefs.edit().putInt(KEY_SCREENSAVER_MINUTES, value.coerceIn(0, 60)).apply()
+
+    // 0 = Random (alternating Fish / Broken+Roach), 1 = Fish only, 2 = Broken+Roach only
+    var screensaverStyle: Int
+        get() = prefs.getInt(KEY_SCREENSAVER_STYLE, 0).coerceIn(0, 2)
+        set(value) = prefs.edit().putInt(KEY_SCREENSAVER_STYLE, value.coerceIn(0, 2)).apply()
+
+    /**
+     * Picks the next screensaver mode (0 = FISH, 1 = BROKEN_ROACH).
+     * In Random mode, chooses randomly on first run and then alternates so the user
+     * sees both Fish and Cracked Screen + Cockroach across consecutive pauses.
+     */
+    fun pickNextScreensaverIndex(): Int {
+        return when (screensaverStyle) {
+            1 -> 0
+            2 -> 1
+            else -> {
+                val last = prefs.getInt(KEY_LAST_SCREENSAVER, -1)
+                val next = if (last == -1) {
+                    kotlin.random.Random.nextInt(2)
+                } else {
+                    1 - last
+                }
+                prefs.edit().putInt(KEY_LAST_SCREENSAVER, next).apply()
+                next
+            }
+        }
+    }
 
     fun isTvModeEffective(context: Context): Boolean {
         return when (tvMode) {

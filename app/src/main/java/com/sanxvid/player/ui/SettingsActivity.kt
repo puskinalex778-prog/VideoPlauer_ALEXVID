@@ -125,6 +125,38 @@ class SettingsActivity : AppCompatActivity() {
 
         addOption(
             playbackCard,
+            title = "Хранитель экрана в режиме ТВ",
+            subtitle = "Через сколько минут простоя (на паузе) включать заставку",
+            value = screensaverTimeLabel(prefs.screensaverTimeoutMinutes)
+        ) { tvVal ->
+            val mins = intArrayOf(0, 1, 3, 5, 10, 15, 30)
+            val labels = arrayOf("Выключен", "1 мин", "3 мин", "5 мин", "10 мин", "15 мин", "30 мин")
+            val cur = mins.indexOf(prefs.screensaverTimeoutMinutes).let { if (it >= 0) it else 3 }
+            showChoiceDialog("Время хранителя экрана (ТВ)", labels, cur) { idx ->
+                prefs.screensaverTimeoutMinutes = mins[idx]
+                tvVal.text = screensaverTimeLabel(mins[idx])
+            }
+        }
+
+        addOption(
+            playbackCard,
+            title = "Заставка хранителя экрана",
+            subtitle = "Рыбка с попкорном или разбитый экран с ползающим тараканом",
+            value = screensaverStyleLabel(prefs.screensaverStyle)
+        ) { tvVal ->
+            val labels = arrayOf(
+                "Случайно (Рыбка / Таракан)",
+                "Только рыбка с попкорном",
+                "Только разбитый экран + таракан"
+            )
+            showChoiceDialog("Заставка хранителя экрана", labels, prefs.screensaverStyle) { idx ->
+                prefs.screensaverStyle = idx
+                tvVal.text = screensaverStyleLabel(idx)
+            }
+        }
+
+        addOption(
+            playbackCard,
             title = "Ориентация экрана",
             subtitle = "Положение экрана при запуске плеера",
             value = orientationLabel(prefs.orientationMode)
@@ -622,6 +654,14 @@ class SettingsActivity : AppCompatActivity() {
         1 -> "Включён"
         2 -> "Выключен"
         else -> if (prefs.isTvHardware(this)) "Авто (ТВ)" else "Авто"
+    }
+
+    private fun screensaverTimeLabel(mins: Int) = if (mins <= 0) "Выкл" else "$mins мин"
+
+    private fun screensaverStyleLabel(style: Int) = when (style) {
+        1 -> "Рыбка"
+        2 -> "Таракан"
+        else -> "Случайно"
     }
 
     private fun orientationLabel(mode: Int) = when (mode) {

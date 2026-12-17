@@ -1058,4 +1058,14 @@
         android:visibility="gone"
         app:tint="@color/accent_cyan" />
 
+    <!-- Animated TV Screensaver Overlay (Goldfish / Broken Screen + Crawling Cockroach) -->
+    <com.sanxvid.player.player.TvScreensaverView
+        android:id="@+id/tvScreensaverView"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:clickable="true"
+        android:elevation="24dp"
+        android:focusable="false"
+        android:visibility="gone" />
+
 </FrameLayout>

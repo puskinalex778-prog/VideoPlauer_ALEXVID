@@ -7,8 +7,12 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.text.Editable
 import android.text.TextWatcher
+import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.View
 import android.widget.SeekBar
 import android.widget.Toast
@@ -26,6 +30,7 @@ import com.sanxvid.player.model.FormatUtils
 import com.sanxvid.player.model.LocalVideo
 import com.sanxvid.player.model.SortOrder
 import com.sanxvid.player.player.PlayerActivity
+import com.sanxvid.player.player.TvScreensaverView
 import com.google.android.material.chip.Chip
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import kotlinx.coroutines.Dispatchers
@@ -46,6 +51,10 @@ class MainActivity : AppCompatActivity() {
     private var selectedFolder: String? = null
     private var searchQuery: String = ""
     private var advancedExpanded = false
+
+    private val screensaverHandler = Handler(Looper.getMainLooper())
+    private var isScreensaverActive = false
+    private val screensaverRunnable = Runnable { showTvScreensaver() }
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -144,6 +153,65 @@ class MainActivity : AppCompatActivity() {
         if (hasVideoPermission() && allVideos.isNotEmpty()) {
             videoAdapter.notifyDataSetChanged()
         }
+        scheduleTvScreensaver()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        screensaverHandler.removeCallbacks(screensaverRunnable)
+        if (isScreensaverActive) {
+            isScreensaverActive = false
+            binding.tvScreensaverView.stop()
+        }
+    }
+
+    private fun scheduleTvScreensaver() {
+        screensaverHandler.removeCallbacks(screensaverRunnable)
+        if (!prefs.isTvModeEffective(this) || isScreensaverActive) return
+        val mins = prefs.screensaverTimeoutMinutes
+        if (mins <= 0) return
+        screensaverHandler.postDelayed(screensaverRunnable, mins * 60_000L)
+    }
+
+    private fun showTvScreensaver() {
+        if (!prefs.isTvModeEffective(this) || isFinishing || isDestroyed) return
+        isScreensaverActive = true
+        val modeIdx = prefs.pickNextScreensaverIndex()
+        val mode = if (modeIdx == 0) TvScreensaverView.Mode.FISH else TvScreensaverView.Mode.BROKEN_ROACH
+        binding.tvScreensaverView.start(mode)
+    }
+
+    private fun dismissTvScreensaver() {
+        if (!isScreensaverActive) return
+        isScreensaverActive = false
+        binding.tvScreensaverView.stop()
+        scheduleTvScreensaver()
+    }
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (isScreensaverActive) {
+            if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
+                dismissTvScreensaver()
+            }
+            return true
+        }
+        if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
+            scheduleTvScreensaver()
+        }
+        return super.dispatchTouchEvent(ev)
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (isScreensaverActive) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                dismissTvScreensaver()
+            }
+            return true
+        }
+        if (event.action == KeyEvent.ACTION_DOWN) {
+            scheduleTvScreensaver()
+        }
+        return super.dispatchKeyEvent(event)
     }
 
     private fun refreshContinueBanner() {
