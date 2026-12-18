@@ -455,9 +455,8 @@ class TvScreensaverView @JvmOverloads constructor(
 
             val fpsRate = (roachSpeedPx / (maxDim * 0.011f)).coerceIn(10f, 26f)
             roachAnimPhase = (roachAnimPhase + fpsRate * dt) % 12f
-        } else {
-            roachAnimPhase = 9f + ((now / 180L) % 3L).toFloat()
         }
+        // When paused, keep the current frame frozen so legs stop completely (no stomping in place).
 
         val frameIndex = roachAnimPhase.toInt().coerceIn(0, 11)
         val col = frameIndex % 4
