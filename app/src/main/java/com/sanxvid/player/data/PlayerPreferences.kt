@@ -30,9 +30,11 @@ class PlayerPreferences(context: Context) {
         private const val KEY_SEEK_STEP_SEC = "seek_step_sec"
         private const val KEY_REMOTE_SEEK_STEP_SEC = "remote_seek_step_sec"
         private const val KEY_TV_MODE = "tv_mode" // 0=Auto, 1=Always On, 2=Off
+        private const val KEY_UI_SCALE_PERCENT = "ui_scale_percent" // 0=Auto, 100, 115, 130, 150, 175
+        private const val KEY_CAMRIP_MODE = "camrip_mode_enabled" // "Экранка" 90s cinema silhouette overlay
         private const val KEY_SCREENSAVER_MINUTES = "screensaver_minutes" // 0=Off, default 5
-        private const val KEY_SCREENSAVER_STYLE = "screensaver_style" // 0=Random, 1=Fish, 2=Broken+Roach
-        private const val KEY_LAST_SCREENSAVER = "last_screensaver_shown" // -1=none, 0=Fish, 1=Broken+Roach
+        private const val KEY_SCREENSAVER_STYLE = "screensaver_style" // 0=Random, 1=Fish, 2=Broken+Roach, 3=Cinema
+        private const val KEY_LAST_SCREENSAVER = "last_screensaver_shown" // -1=none, 0=Fish, 1=Broken+Roach, 2=Cinema
         private const val KEY_ORIENTATION_MODE = "orientation_mode" // 0=Auto, 1=Landscape, 2=Portrait, 3=System
         private const val KEY_DEFAULT_ASPECT = "default_aspect_index" // 0..5
         private const val KEY_BACKGROUND_PLAY = "background_play"
@@ -278,32 +280,47 @@ class PlayerPreferences(context: Context) {
         get() = prefs.getInt(KEY_TV_MODE, 0).coerceIn(0, 2)
         set(value) = prefs.edit().putInt(KEY_TV_MODE, value.coerceIn(0, 2)).apply()
 
+    // UI scale for icons & text: 0 = Auto (100% phone / 135% TV), or explicit 100..175
+    var uiScalePercent: Int
+        get() = prefs.getInt(KEY_UI_SCALE_PERCENT, 0)
+        set(value) = prefs.edit().putInt(KEY_UI_SCALE_PERCENT, value).apply()
+
+    fun getEffectiveUiScale(context: Context): Float {
+        return when {
+            uiScalePercent in 80..200 -> uiScalePercent / 100f
+            isTvModeEffective(context) -> 1.35f
+            else -> 1.0f
+        }
+    }
+
+    // "Экранка" (90s pirate cinema silhouette mode — persists until turned off)
+    var camripModeEnabled: Boolean
+        get() = prefs.getBoolean(KEY_CAMRIP_MODE, false)
+        set(value) = prefs.edit().putBoolean(KEY_CAMRIP_MODE, value).apply()
+
     // TV Screensaver timeout in minutes (0 = Off, default = 5 min)
     var screensaverTimeoutMinutes: Int
         get() = prefs.getInt(KEY_SCREENSAVER_MINUTES, 5).coerceIn(0, 60)
         set(value) = prefs.edit().putInt(KEY_SCREENSAVER_MINUTES, value.coerceIn(0, 60)).apply()
 
-    // 0 = Random (alternating Fish / Broken+Roach), 1 = Fish only, 2 = Broken+Roach only
+    // 0 = Random (Fish / Broken+Roach / Cinema), 1 = Fish, 2 = Broken+Roach, 3 = Cinema
     var screensaverStyle: Int
-        get() = prefs.getInt(KEY_SCREENSAVER_STYLE, 0).coerceIn(0, 2)
-        set(value) = prefs.edit().putInt(KEY_SCREENSAVER_STYLE, value.coerceIn(0, 2)).apply()
+        get() = prefs.getInt(KEY_SCREENSAVER_STYLE, 0).coerceIn(0, 3)
+        set(value) = prefs.edit().putInt(KEY_SCREENSAVER_STYLE, value.coerceIn(0, 3)).apply()
 
     /**
-     * Picks the next screensaver mode (0 = FISH, 1 = BROKEN_ROACH).
-     * In Random mode, chooses randomly on first run and then alternates so the user
-     * sees both Fish and Cracked Screen + Cockroach across consecutive pauses.
+     * Picks the next screensaver mode (0 = FISH, 1 = BROKEN_ROACH, 2 = CINEMA).
+     * In Random mode, avoids repeating the same screensaver twice in a row.
      */
     fun pickNextScreensaverIndex(): Int {
         return when (screensaverStyle) {
             1 -> 0
             2 -> 1
+            3 -> 2
             else -> {
                 val last = prefs.getInt(KEY_LAST_SCREENSAVER, -1)
-                val next = if (last == -1) {
-                    kotlin.random.Random.nextInt(2)
-                } else {
-                    1 - last
-                }
+                val candidates = listOf(0, 1, 2).filter { it != last }
+                val next = candidates[kotlin.random.Random.nextInt(candidates.size)]
                 prefs.edit().putInt(KEY_LAST_SCREENSAVER, next).apply()
                 next
             }

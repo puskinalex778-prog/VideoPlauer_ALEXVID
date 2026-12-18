@@ -44,13 +44,16 @@ class VideoAdapter(
     ) : RecyclerView.ViewHolder(binding.root) {
 
         fun bind(video: LocalVideo, position: Int) {
+            val uiScale = prefs.getEffectiveUiScale(binding.root.context).coerceIn(1.0f, 1.45f)
             binding.tvTitle.text = video.title
+            binding.tvTitle.textSize = 14f * uiScale
             binding.tvFormatBadge.text = video.extension
             binding.tvDuration.text = FormatUtils.formatDuration(video.durationMs)
 
             val resPart = if (video.width > 0 && video.height > 0) " • ${video.width}×${video.height}" else ""
             val sizePart = FormatUtils.formatSize(video.sizeBytes)
             binding.tvMeta.text = "${video.folderName} • $sizePart$resPart"
+            binding.tvMeta.textSize = 12f * uiScale
 
             val savedPos = prefs.getPosition(video.uri.toString())
             if (savedPos > 3000L && video.durationMs > 0L) {

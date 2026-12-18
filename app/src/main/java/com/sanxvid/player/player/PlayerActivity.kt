@@ -170,6 +170,7 @@ class PlayerActivity : AppCompatActivity() {
 
     // Android TV / Remote D-Pad progressive seek state
     private var isTvMode = false
+    private var lastAppliedUiScale = 1.0f
     private var remoteSeekActive = false
     private var remoteSeekHoldStartTimeMs = 0L
     private var remoteSeekBasePosMs = 0L
@@ -246,6 +247,7 @@ class PlayerActivity : AppCompatActivity() {
         setupGestures()
         setupReviewControls()
         applyTvUiMode()
+        binding.camripOverlayView.setCamripEnabled(prefs.camripModeEnabled)
         try {
             handleIntent(intent)
         } catch (t: Throwable) {
@@ -257,10 +259,13 @@ class PlayerActivity : AppCompatActivity() {
         super.onResume()
         setupImmersiveSystemUi()
         val newTvMode = prefs.isTvModeEffective(this)
-        if (newTvMode != isTvMode) {
+        val newUiScale = prefs.getEffectiveUiScale(this)
+        if (newTvMode != isTvMode || newUiScale != lastAppliedUiScale) {
             isTvMode = newTvMode
             applyTvUiMode()
         }
+        binding.camripOverlayView.setCamripEnabled(prefs.camripModeEnabled)
+        binding.camripOverlayView.setVideoPlaying(mediaPlayer?.isPlaying == true)
         binding.playerRoot.keepScreenOn = prefs.keepScreenOn
         runCatching { mediaPlayer?.setAudioDelay(prefs.defaultAudioDelayMs * 1000L) }
         updateClockAndBattery()
@@ -294,8 +299,21 @@ class PlayerActivity : AppCompatActivity() {
         if (inPip) return
         isScreensaverActive = true
         val modeIdx = prefs.pickNextScreensaverIndex()
-        val mode = if (modeIdx == 0) TvScreensaverView.Mode.FISH else TvScreensaverView.Mode.BROKEN_ROACH
-        binding.tvScreensaverView.start(mode)
+        val mode = when (modeIdx) {
+            0 -> TvScreensaverView.Mode.FISH
+            1 -> TvScreensaverView.Mode.BROKEN_ROACH
+            else -> TvScreensaverView.Mode.CINEMA
+        }
+        // Hide HUD controls so the real paused video frame shows cleanly behind transparent cracks or inside cinema!
+        setControlsVisible(false)
+        val snapshot = if (mode == TvScreensaverView.Mode.CINEMA) {
+            runCatching {
+                ScreenshotHelper.findTextureView(binding.vlcVideoLayout)?.bitmap
+            }.getOrNull()
+        } else {
+            null
+        }
+        binding.tvScreensaverView.start(mode, snapshot)
     }
 
     private fun dismissTvScreensaver() {
@@ -320,7 +338,9 @@ class PlayerActivity : AppCompatActivity() {
 
     private fun applyTvUiMode() {
         val density = resources.displayMetrics.density
-        fun dp(v: Int): Int = (v * density).roundToInt()
+        val uiScale = prefs.getEffectiveUiScale(this)
+        lastAppliedUiScale = uiScale
+        fun sdp(baseDp: Int): Int = (baseDp * uiScale * density).roundToInt()
 
         binding.gestureOverlay.isFocusable = false
         binding.vlcVideoLayout.isFocusable = false
@@ -352,8 +372,8 @@ class PlayerActivity : AppCompatActivity() {
             binding.btnUnlock
         )
 
-        val topSize = dp(if (isTvMode) 56 else 40)
-        val topPad = dp(if (isTvMode) 12 else 8)
+        val topSize = sdp(40)
+        val topPad = sdp(8)
         for (btn in topButtons) {
             btn.isFocusable = true
             btn.setBackgroundResource(R.drawable.bg_tv_focus_selector)
@@ -367,17 +387,18 @@ class PlayerActivity : AppCompatActivity() {
 
         binding.btnSpeed.isFocusable = true
         binding.btnSpeed.setBackgroundResource(R.drawable.bg_tv_osd_selector)
-        binding.btnSpeed.textSize = if (isTvMode) 16f else 13f
+        binding.btnSpeed.textSize = 13f * uiScale
         binding.btnSpeed.layoutParams = binding.btnSpeed.layoutParams.apply {
-            height = dp(if (isTvMode) 48 else 36)
+            height = sdp(36)
         }
-        binding.tvVideoTitle.textSize = if (isTvMode) 20f else 16f
+        binding.tvVideoTitle.textSize = 16f * uiScale
+        binding.tvClockBattery.textSize = 11f * uiScale
 
-        val playSize = dp(if (isTvMode) 92 else 68)
-        val playPad = dp(if (isTvMode) 22 else 16)
-        val skipSize = dp(if (isTvMode) 72 else 52)
-        val skipPad = dp(if (isTvMode) 16 else 12)
-        val prevNextSize = dp(if (isTvMode) 64 else 46)
+        val playSize = sdp(68)
+        val playPad = sdp(16)
+        val skipSize = sdp(52)
+        val skipPad = sdp(12)
+        val prevNextSize = sdp(46)
 
         for (btn in centerPillButtons) {
             btn.isFocusable = true
@@ -406,8 +427,8 @@ class PlayerActivity : AppCompatActivity() {
             }
         }
 
-        val bottomSize = dp(if (isTvMode) 58 else 42)
-        val bottomPad = dp(if (isTvMode) 12 else 8)
+        val bottomSize = sdp(42)
+        val bottomPad = sdp(8)
         for (btn in bottomButtons) {
             btn.isFocusable = true
             btn.setBackgroundResource(R.drawable.bg_tv_focus_selector)
@@ -420,8 +441,8 @@ class PlayerActivity : AppCompatActivity() {
         }
 
         binding.seekBar.isFocusable = true
-        binding.tvCurrentTime.textSize = if (isTvMode) 16f else 12f
-        binding.tvTotalTime.textSize = if (isTvMode) 16f else 12f
+        binding.tvCurrentTime.textSize = 12f * uiScale
+        binding.tvTotalTime.textSize = 12f * uiScale
         binding.btnErrorRetry.isFocusable = true
         binding.btnErrorClose.isFocusable = true
     }
@@ -709,6 +730,7 @@ class PlayerActivity : AppCompatActivity() {
                 MediaPlayer.Event.Playing -> {
                     cancelTvScreensaverTimer()
                     if (isScreensaverActive) dismissTvScreensaver()
+                    binding.camripOverlayView.setVideoPlaying(true)
                     binding.layoutBuffering.visibility = View.GONE
                     binding.layoutError.visibility = View.GONE
                     preciseFrameTimeMs = -1.0
@@ -722,6 +744,7 @@ class PlayerActivity : AppCompatActivity() {
                 }
 
                 MediaPlayer.Event.Paused -> {
+                    binding.camripOverlayView.setVideoPlaying(false)
                     binding.btnPlayPause.setImageResource(R.drawable.ic_play)
                     binding.btnReviewPlayPause.setImageResource(R.drawable.ic_play)
                     handler.removeCallbacks(hideControlsRunnable)
@@ -1998,11 +2021,17 @@ class PlayerActivity : AppCompatActivity() {
             abLoopEndMs < 0L -> "🔁 A–B Повтор: Поставить точку B (A = ${FormatUtils.formatDuration(abLoopStartMs)})"
             else -> "🔁 A–B Повтор: Сбросить (${FormatUtils.formatDuration(abLoopStartMs)} → ${FormatUtils.formatDuration(abLoopEndMs)})"
         }
+        val camripLabel = if (prefs.camripModeEnabled) {
+            "🎞 Режим «Экранка» (90-е): ВКЛ"
+        } else {
+            "🎞 Режим «Экранка» (90-е): ВЫКЛ"
+        }
         val items = arrayOf(
             "🎛 Эквалайзер и задержка звука",
             "🎨 Цвет, контраст, ночной режим и зеркало",
             abLabel,
             "🔖 Закладки (Таймкоды для обзора)",
+            camripLabel,
             "📊 Инфо о видео (Кодек / FPS / Битрейт)",
             "⏱ Таймер сна",
             "⚙ Настройки SANXVID"
@@ -2015,9 +2044,19 @@ class PlayerActivity : AppCompatActivity() {
                     1 -> showVideoFilterDialog()
                     2 -> toggleAbLoopPoint()
                     3 -> showBookmarksDialog()
-                    4 -> showMediaInfoDialog()
-                    5 -> showSleepTimerDialog()
-                    6 -> startActivity(Intent(this, SettingsActivity::class.java))
+                    4 -> {
+                        val next = !prefs.camripModeEnabled
+                        prefs.camripModeEnabled = next
+                        binding.camripOverlayView.setCamripEnabled(next)
+                        binding.camripOverlayView.setVideoPlaying(mediaPlayer?.isPlaying == true)
+                        showOsd(
+                            R.drawable.ic_frame_mode,
+                            if (next) "Режим «Экранка» включён" else "Режим «Экранка» выключен"
+                        )
+                    }
+                    5 -> showMediaInfoDialog()
+                    6 -> showSleepTimerDialog()
+                    7 -> startActivity(Intent(this, SettingsActivity::class.java))
                 }
             }
             .show()

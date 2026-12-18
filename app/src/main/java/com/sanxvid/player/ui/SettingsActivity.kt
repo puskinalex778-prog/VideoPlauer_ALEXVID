@@ -105,6 +105,30 @@ class SettingsActivity : AppCompatActivity() {
             showChoiceDialog("Режим ТВ и пульт ДУ", labels, prefs.tvMode) { idx ->
                 prefs.tvMode = idx
                 tvVal.text = tvModeLabel(idx)
+                buildAllSections()
+            }
+        }
+
+        addOption(
+            playbackCard,
+            title = "Масштаб иконок и текста",
+            subtitle = "Увеличение шрифтов и кнопок (удобно на телевизоре с дивана)",
+            value = uiScaleLabel(prefs.uiScalePercent)
+        ) { tvVal ->
+            val values = intArrayOf(0, 100, 115, 130, 150, 175)
+            val labels = arrayOf(
+                "Авто (Телефон 100% / ТВ 135%)",
+                "100% (Обычный)",
+                "115% (Чуть крупнее)",
+                "130% (Крупный)",
+                "150% (Очень крупный)",
+                "175% (Максимальный)"
+            )
+            val cur = values.indexOf(prefs.uiScalePercent).coerceAtLeast(0)
+            showChoiceDialog("Масштаб иконок и текста", labels, cur) { idx ->
+                prefs.uiScalePercent = values[idx]
+                tvVal.text = uiScaleLabel(values[idx])
+                buildAllSections()
             }
         }
 
@@ -141,19 +165,27 @@ class SettingsActivity : AppCompatActivity() {
         addOption(
             playbackCard,
             title = "Заставка хранителя экрана",
-            subtitle = "Рыбка с попкорном или разбитый экран с ползающим тараканом",
+            subtitle = "Рыбка с попкорном, прозрачная трещина + таракан или кинотеатр с бабушкой",
             value = screensaverStyleLabel(prefs.screensaverStyle)
         ) { tvVal ->
             val labels = arrayOf(
-                "Случайно (Рыбка / Таракан)",
+                "Случайно (Рыбка / Таракан / Кинотеатр)",
                 "Только рыбка с попкорном",
-                "Только разбитый экран + таракан"
+                "Только треснувший экран + таракан",
+                "Только кинотеатр с бабушкой"
             )
             showChoiceDialog("Заставка хранителя экрана", labels, prefs.screensaverStyle) { idx ->
                 prefs.screensaverStyle = idx
                 tvVal.text = screensaverStyleLabel(idx)
             }
         }
+
+        addSwitch(
+            playbackCard,
+            title = "Режим «Экранка» (кинозал 90-х)",
+            subtitle = "Силуэты зрителей внизу видео; раз в 10–20 мин кто-то встаёт и уходит (сохраняется до выключения)",
+            checked = prefs.camripModeEnabled
+        ) { prefs.camripModeEnabled = it }
 
         addOption(
             playbackCard,
@@ -547,10 +579,11 @@ class SettingsActivity : AppCompatActivity() {
     // --- UI Builders ---
 
     private fun addSection(title: String): LinearLayout {
+        val uiScale = prefs.getEffectiveUiScale(this).coerceIn(1.0f, 1.45f)
         val header = TextView(this).apply {
             text = title.uppercase(Locale.getDefault())
             setTextColor(ContextCompat.getColor(this@SettingsActivity, R.color.accent_cyan))
-            textSize = 12f
+            textSize = 12f * uiScale
             setTypeface(typeface, android.graphics.Typeface.BOLD)
             setPadding(dp(8), dp(16), dp(8), dp(6))
         }
@@ -588,9 +621,12 @@ class SettingsActivity : AppCompatActivity() {
         isLast: Boolean = false,
         onChanged: (Boolean) -> Unit
     ) {
+        val uiScale = prefs.getEffectiveUiScale(this).coerceIn(1.0f, 1.45f)
         val row = ItemSettingSwitchBinding.inflate(LayoutInflater.from(this), container, false)
         row.tvTitle.text = title
+        row.tvTitle.textSize = 15f * uiScale
         row.tvSubtitle.text = subtitle
+        row.tvSubtitle.textSize = 12f * uiScale
         row.switchControl.isChecked = checked
         row.switchControl.setOnCheckedChangeListener { _, isChecked -> onChanged(isChecked) }
         row.root.setOnClickListener { row.switchControl.toggle() }
@@ -606,10 +642,14 @@ class SettingsActivity : AppCompatActivity() {
         isLast: Boolean = false,
         onClick: (TextView) -> Unit
     ): TextView {
+        val uiScale = prefs.getEffectiveUiScale(this).coerceIn(1.0f, 1.45f)
         val row = ItemSettingOptionBinding.inflate(LayoutInflater.from(this), container, false)
         row.tvTitle.text = title
+        row.tvTitle.textSize = 15f * uiScale
         row.tvSubtitle.text = subtitle
+        row.tvSubtitle.textSize = 12f * uiScale
         row.tvValue.text = value
+        row.tvValue.textSize = 13f * uiScale
         row.root.setOnClickListener { onClick(row.tvValue) }
         container.addView(row.root)
         if (!isLast) addDivider(container)
@@ -656,11 +696,18 @@ class SettingsActivity : AppCompatActivity() {
         else -> if (prefs.isTvHardware(this)) "Авто (ТВ)" else "Авто"
     }
 
+    private fun uiScaleLabel(pct: Int) = if (pct <= 0) {
+        if (prefs.isTvModeEffective(this)) "Авто (135%)" else "Авто (100%)"
+    } else {
+        "$pct%"
+    }
+
     private fun screensaverTimeLabel(mins: Int) = if (mins <= 0) "Выкл" else "$mins мин"
 
     private fun screensaverStyleLabel(style: Int) = when (style) {
         1 -> "Рыбка"
         2 -> "Таракан"
+        3 -> "Кинотеатр"
         else -> "Случайно"
     }
 

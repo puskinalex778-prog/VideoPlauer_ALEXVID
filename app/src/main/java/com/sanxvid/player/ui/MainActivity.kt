@@ -177,8 +177,26 @@ class MainActivity : AppCompatActivity() {
         if (!prefs.isTvModeEffective(this) || isFinishing || isDestroyed) return
         isScreensaverActive = true
         val modeIdx = prefs.pickNextScreensaverIndex()
-        val mode = if (modeIdx == 0) TvScreensaverView.Mode.FISH else TvScreensaverView.Mode.BROKEN_ROACH
-        binding.tvScreensaverView.start(mode)
+        val mode = when (modeIdx) {
+            0 -> TvScreensaverView.Mode.FISH
+            1 -> TvScreensaverView.Mode.BROKEN_ROACH
+            else -> TvScreensaverView.Mode.CINEMA
+        }
+        val snapshot = if (mode == TvScreensaverView.Mode.CINEMA && binding.root.width > 0 && binding.root.height > 0) {
+            runCatching {
+                val bmp = android.graphics.Bitmap.createBitmap(
+                    binding.root.width,
+                    binding.root.height,
+                    android.graphics.Bitmap.Config.ARGB_8888
+                )
+                val canvas = android.graphics.Canvas(bmp)
+                binding.root.draw(canvas)
+                bmp
+            }.getOrNull()
+        } else {
+            null
+        }
+        binding.tvScreensaverView.start(mode, snapshot)
     }
 
     private fun dismissTvScreensaver() {

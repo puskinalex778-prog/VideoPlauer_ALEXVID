@@ -5,7 +5,6 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.RectF
@@ -23,9 +22,10 @@ import kotlin.math.sin
 import kotlin.random.Random
 
 /**
- * Animated TV Screensaver supporting two fun modes:
+ * Animated TV Screensaver supporting 3 fun modes:
  * 1) FISH: Grumpy goldfish with popcorn + subtle floating motion + rising aquarium bubbles.
- * 2) BROKEN_ROACH: Cracked TV screen with subtle RGB glitch flicker + animated 12-frame crawling cockroach.
+ * 2) BROKEN_ROACH: Transparent cracked glass over the REAL TV screen/paused video + subtle RGB glitch + 12-frame crawling cockroach.
+ * 3) CINEMA: Cinema hall showing the REAL paused video/TV screen inside the movie screen under the pause icon + 6-frame animated blinking/sighing Grandma!
  */
 class TvScreensaverView @JvmOverloads constructor(
     context: Context,
@@ -34,7 +34,8 @@ class TvScreensaverView @JvmOverloads constructor(
 
     enum class Mode {
         FISH,
-        BROKEN_ROACH
+        BROKEN_ROACH,
+        CINEMA
     }
 
     private var mode: Mode = Mode.FISH
@@ -43,9 +44,13 @@ class TvScreensaverView @JvmOverloads constructor(
     private var lastFrameMs = 0L
 
     private var bgBitmap: Bitmap? = null
+    private var underlaySnapshot: Bitmap? = null
     private var roachSheet: Bitmap? = null
     private var roachCellW = 0
     private var roachCellH = 0
+    private var grandmaSheet: Bitmap? = null
+    private var grandmaCellW = 0
+    private var grandmaCellH = 0
 
     // Drawing paints & reusable rects
     private val bitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
@@ -65,19 +70,19 @@ class TvScreensaverView @JvmOverloads constructor(
         style = Paint.Style.FILL
     }
     private val clockPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.argb(190, 255, 255, 255)
+        color = Color.argb(195, 255, 255, 255)
         textSize = 42f
-        setShadowLayer(8f, 0f, 2f, Color.argb(200, 0, 0, 0))
+        setShadowLayer(8f, 0f, 2f, Color.argb(210, 0, 0, 0))
     }
     private val hintPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.argb(145, 220, 235, 255)
+        color = Color.argb(150, 225, 238, 255)
         textSize = 20f
-        setShadowLayer(6f, 0f, 2f, Color.argb(200, 0, 0, 0))
+        setShadowLayer(6f, 0f, 2f, Color.argb(210, 0, 0, 0))
     }
 
     private val srcRect = Rect()
     private val dstRect = RectF()
-    private val roachMatrix = Matrix()
+    private val screenRect = RectF()
 
     // Aquarium bubbles state
     private data class Bubble(
@@ -107,6 +112,14 @@ class TvScreensaverView @JvmOverloads constructor(
     private var glitchH = 12f
     private var glitchColor = Color.argb(60, 0, 255, 255)
 
+    // Grandma animation state (6 frames: 0=stare, 1=half-blink, 2=closed-eyes, 3=annoyed, 4=squint, 5=sigh)
+    private var grandmaFrame = 0
+    private var grandmaNextChangeMs = 0L
+    private var grandmaSeqIndex = 0
+    private val grandmaScript = intArrayOf(
+        0, 0, 0, 1, 2, 1, 0, 0, 4, 4, 3, 3, 1, 2, 1, 5, 5, 5, 4, 0, 0
+    )
+
     private val clockFormat = SimpleDateFormat("HH:mm", Locale.getDefault())
 
     private val frameTick = Runnable {
@@ -115,9 +128,13 @@ class TvScreensaverView @JvmOverloads constructor(
         }
     }
 
-    fun start(selectedMode: Mode) {
+    /**
+     * @param snapshot Optional snapshot of the real paused video / TV screen (used inside the Cinema screen!).
+     */
+    fun start(selectedMode: Mode, snapshot: Bitmap? = null) {
         stop()
         mode = selectedMode
+        underlaySnapshot = snapshot
         isRunning = true
         roachInitialized = false
         startTimeMs = SystemClock.uptimeMillis()
@@ -141,6 +158,18 @@ class TvScreensaverView @JvmOverloads constructor(
                 }
                 nextGlitchMs = startTimeMs + Random.nextLong(1800L, 4500L)
             }
+
+            Mode.CINEMA -> {
+                bgBitmap = BitmapFactory.decodeResource(resources, R.drawable.screensaver_cinema_bg, opts)
+                grandmaSheet = BitmapFactory.decodeResource(resources, R.drawable.screensaver_grandma_sheet, opts)
+                grandmaSheet?.let { sheet ->
+                    grandmaCellW = sheet.width / 3
+                    grandmaCellH = sheet.height / 2
+                }
+                grandmaFrame = 0
+                grandmaSeqIndex = 0
+                grandmaNextChangeMs = startTimeMs + 900L
+            }
         }
 
         visibility = VISIBLE
@@ -155,8 +184,12 @@ class TvScreensaverView @JvmOverloads constructor(
         visibility = GONE
         bgBitmap?.recycle()
         bgBitmap = null
+        underlaySnapshot?.recycle()
+        underlaySnapshot = null
         roachSheet?.recycle()
         roachSheet = null
+        grandmaSheet?.recycle()
+        grandmaSheet = null
         bubbles.clear()
         roachInitialized = false
     }
@@ -179,7 +212,6 @@ class TvScreensaverView @JvmOverloads constructor(
     private fun initRoachIfNeeded(w: Float, h: Float, now: Long) {
         if (roachInitialized || w <= 0f || h <= 0f) return
         roachInitialized = true
-        // Spawn from an edge crawling inward
         val edge = Random.nextInt(4)
         when (edge) {
             0 -> { roachX = w * 0.15f; roachY = h * 0.82f; roachAngleDeg = -30f }
@@ -206,11 +238,21 @@ class TvScreensaverView @JvmOverloads constructor(
         lastFrameMs = now
         val elapsedSec = (now - startTimeMs) / 1000f
 
-        canvas.drawColor(Color.BLACK)
-
         when (mode) {
-            Mode.FISH -> drawFishScene(canvas, w, h, dt, elapsedSec)
-            Mode.BROKEN_ROACH -> drawBrokenRoachScene(canvas, w, h, dt, now)
+            Mode.FISH -> {
+                canvas.drawColor(Color.BLACK)
+                drawFishScene(canvas, w, h, dt, elapsedSec)
+            }
+
+            Mode.BROKEN_ROACH -> {
+                // DO NOT fill black! Keep view transparent so the REAL TV screen/paused video is visible underneath!
+                drawBrokenRoachScene(canvas, w, h, dt, now)
+            }
+
+            Mode.CINEMA -> {
+                canvas.drawColor(Color.BLACK)
+                drawCinemaScene(canvas, w, h, now)
+            }
         }
 
         // Subtle clock & wake hint in bottom-right
@@ -228,25 +270,23 @@ class TvScreensaverView @JvmOverloads constructor(
         postOnAnimation(frameTick)
     }
 
-    private fun drawCenterCropBitmap(canvas: Canvas, bmp: Bitmap, w: Float, h: Float, extraZoom: Float = 1f) {
-        val scale = max(w / bmp.width.toFloat(), h / bmp.height.toFloat()) * extraZoom
-        val drawW = bmp.width * scale
-        val drawH = bmp.height * scale
+    private fun computeCenterCropRect(bmpW: Float, bmpH: Float, w: Float, h: Float, extraZoom: Float = 1f, out: RectF) {
+        val scale = max(w / bmpW, h / bmpH) * extraZoom
+        val drawW = bmpW * scale
+        val drawH = bmpH * scale
         val left = (w - drawW) * 0.5f
         val top = (h - drawH) * 0.5f
-        dstRect.set(left, top, left + drawW, top + drawH)
-        canvas.drawBitmap(bmp, null, dstRect, bitmapPaint)
+        out.set(left, top, left + drawW, top + drawH)
     }
 
     private fun drawFishScene(canvas: Canvas, w: Float, h: Float, dt: Float, elapsedSec: Float) {
         val bmp = bgBitmap
         if (bmp != null && !bmp.isRecycled) {
-            // Gentle slow breathing zoom (1.01x .. 1.06x)
             val zoom = 1.035f + 0.025f * sin(elapsedSec * 0.45f)
-            drawCenterCropBitmap(canvas, bmp, w, h, zoom)
+            computeCenterCropRect(bmp.width.toFloat(), bmp.height.toFloat(), w, h, zoom, dstRect)
+            canvas.drawBitmap(bmp, null, dstRect, bitmapPaint)
         }
 
-        // Rising animated bubbles
         val density = resources.displayMetrics.density
         for (b in bubbles) {
             b.y -= b.speedY * dt
@@ -263,10 +303,87 @@ class TvScreensaverView @JvmOverloads constructor(
         }
     }
 
+    private fun drawCinemaScene(canvas: Canvas, w: Float, h: Float, now: Long) {
+        val cinBmp = bgBitmap ?: return
+        if (cinBmp.isRecycled) return
+
+        // Compute exact mapped rect of the cinema hall image on screen
+        computeCenterCropRect(cinBmp.width.toFloat(), cinBmp.height.toFloat(), w, h, 1.0f, dstRect)
+        val mapL = dstRect.left
+        val mapT = dstRect.top
+        val mapW = dstRect.width()
+        val mapH = dstRect.height()
+
+        // 1. Draw the REAL paused video / TV screen inside the cinema screen cutout!
+        // Exact measured cutout norm: (0.2285, 0.1372, 0.7705, 0.6476)
+        screenRect.set(
+            mapL + mapW * 0.225f,
+            mapT + mapH * 0.134f,
+            mapL + mapW * 0.774f,
+            mapT + mapH * 0.651f
+        )
+        val snap = underlaySnapshot
+        if (snap != null && !snap.isRecycled) {
+            canvas.save()
+            canvas.clipRect(screenRect)
+            // Center-crop snapshot cleanly into cinema screen window
+            val sw = screenRect.width()
+            val sh = screenRect.height()
+            val sc = max(sw / snap.width.toFloat(), sh / snap.height.toFloat())
+            val dw = snap.width * sc
+            val dh = snap.height * sc
+            val sl = screenRect.left + (sw - dw) * 0.5f
+            val st = screenRect.top + (sh - dh) * 0.5f
+            val snapDst = RectF(sl, st, sl + dw, st + dh)
+            canvas.drawBitmap(snap, null, snapDst, bitmapPaint)
+            canvas.restore()
+        } else {
+            // Subtle cinema dark glow fallback if snapshot unavailable
+            glitchPaint.color = Color.rgb(22, 28, 38)
+            canvas.drawRect(screenRect, glitchPaint)
+        }
+
+        // 2. Draw cinema hall overlay (curtains, pause icon over screen, seats, audience)
+        canvas.drawBitmap(cinBmp, null, dstRect, bitmapPaint)
+
+        // 3. Draw 6-frame animated blinking/sighing Grandma right over her seat!
+        val gSheet = grandmaSheet
+        if (gSheet != null && !gSheet.isRecycled && grandmaCellW > 0 && grandmaCellH > 0) {
+            if (now >= grandmaNextChangeMs) {
+                grandmaSeqIndex = (grandmaSeqIndex + 1) % grandmaScript.size
+                grandmaFrame = grandmaScript[grandmaSeqIndex]
+                val delay = when (grandmaFrame) {
+                    1, 2 -> 130L // Quick natural blink
+                    5 -> 750L    // Exasperated sigh
+                    else -> Random.nextLong(550L, 1200L)
+                }
+                grandmaNextChangeMs = now + delay
+            }
+
+            val col = grandmaFrame % 3
+            val row = grandmaFrame / 3
+            srcRect.set(
+                col * grandmaCellW,
+                row * grandmaCellH,
+                (col + 1) * grandmaCellW,
+                (row + 1) * grandmaCellH
+            )
+            // Exact template-matched normalized rect: left=0.4648, top=0.5330, right=0.7441, bottom=0.9983
+            screenRect.set(
+                mapL + mapW * 0.4648f,
+                mapT + mapH * 0.5330f,
+                mapL + mapW * 0.7441f,
+                mapT + mapH * 0.9983f
+            )
+            canvas.drawBitmap(gSheet, srcRect, screenRect, bitmapPaint)
+        }
+    }
+
     private fun drawBrokenRoachScene(canvas: Canvas, w: Float, h: Float, dt: Float, now: Long) {
         val bmp = bgBitmap
         if (bmp != null && !bmp.isRecycled) {
-            drawCenterCropBitmap(canvas, bmp, w, h, 1.0f)
+            computeCenterCropRect(bmp.width.toFloat(), bmp.height.toFloat(), w, h, 1.0f, dstRect)
+            canvas.drawBitmap(bmp, null, dstRect, bitmapPaint)
         }
 
         // Occasional subtle RGB glitch bar
@@ -274,11 +391,11 @@ class TvScreensaverView @JvmOverloads constructor(
             glitchEndMs = now + Random.nextLong(70L, 180L)
             nextGlitchMs = glitchEndMs + Random.nextLong(2200L, 6000L)
             glitchY = Random.nextFloat() * h
-            glitchH = Random.nextFloat() * 16f + 4f
+            glitchH = Random.nextFloat() * 14f + 4f
             glitchColor = when (Random.nextInt(3)) {
-                0 -> Color.argb(55, 0, 230, 255)
-                1 -> Color.argb(55, 255, 0, 180)
-                else -> Color.argb(45, 80, 255, 120)
+                0 -> Color.argb(50, 0, 230, 255)
+                1 -> Color.argb(50, 255, 0, 180)
+                else -> Color.argb(42, 80, 255, 120)
             }
         }
         if (now <= glitchEndMs) {
@@ -298,25 +415,21 @@ class TvScreensaverView @JvmOverloads constructor(
         val margin = roachSize * 0.55f
 
         if (!isPaused) {
-            // Make natural bug decisions (sudden turns, short stops, speed bursts)
             if (now >= roachNextDecisionMs) {
                 val roll = Random.nextFloat()
                 when {
                     roll < 0.24f -> {
-                        // Brief cautious freeze (twitching antennae!)
                         roachPauseUntilMs = now + Random.nextLong(500L, 1600L)
                         roachNextDecisionMs = roachPauseUntilMs + Random.nextLong(800L, 2000L)
                     }
 
                     roll < 0.65f -> {
-                        // Sharp curious turn + burst
                         roachTargetAngleDeg += Random.nextFloat() * 110f - 55f
                         roachSpeedPx = maxDim * (Random.nextFloat() * 0.14f + 0.11f)
                         roachNextDecisionMs = now + Random.nextLong(650L, 1800L)
                     }
 
                     else -> {
-                        // Fast scurry
                         roachTargetAngleDeg += Random.nextFloat() * 40f - 20f
                         roachSpeedPx = maxDim * (Random.nextFloat() * 0.12f + 0.18f)
                         roachNextDecisionMs = now + Random.nextLong(500L, 1300L)
@@ -324,7 +437,6 @@ class TvScreensaverView @JvmOverloads constructor(
                 }
             }
 
-            // Steer smoothly back toward center if approaching screen edges
             if (roachX < margin || roachX > w - margin || roachY < margin || roachY > h - margin) {
                 val toCenter = Math.toDegrees(
                     atan2((h * 0.5f - roachY).toDouble(), (w * 0.5f - roachX).toDouble())
@@ -332,7 +444,6 @@ class TvScreensaverView @JvmOverloads constructor(
                 roachTargetAngleDeg = toCenter + (Random.nextFloat() * 50f - 25f)
             }
 
-            // Smooth angular interpolation
             var diff = ((roachTargetAngleDeg - roachAngleDeg + 540f) % 360f) - 180f
             val turnStep = 260f * dt
             diff = diff.coerceIn(-turnStep, turnStep)
@@ -342,11 +453,9 @@ class TvScreensaverView @JvmOverloads constructor(
             roachX += (cos(rad) * roachSpeedPx * dt).toFloat()
             roachY += (sin(rad) * roachSpeedPx * dt).toFloat()
 
-            // Advance 12-frame walking cycle proportional to speed
             val fpsRate = (roachSpeedPx / (maxDim * 0.011f)).coerceIn(10f, 26f)
             roachAnimPhase = (roachAnimPhase + fpsRate * dt) % 12f
         } else {
-            // While paused, gently cycle frames 9..11 (antennae twitching)
             roachAnimPhase = 9f + ((now / 180L) % 3L).toFloat()
         }
 
@@ -360,7 +469,6 @@ class TvScreensaverView @JvmOverloads constructor(
             (row + 1) * roachCellH
         )
 
-        // Soft shadow underneath the cockroach so it looks 3D on the glass
         canvas.save()
         canvas.translate(roachX + 6f, roachY + 10f)
         canvas.rotate(roachAngleDeg)
@@ -373,7 +481,6 @@ class TvScreensaverView @JvmOverloads constructor(
         )
         canvas.restore()
 
-        // Draw animated roach sprite rotated to match heading (sprite naturally points -45 deg up-right)
         canvas.save()
         canvas.translate(roachX, roachY)
         canvas.rotate(roachAngleDeg + 45f)
