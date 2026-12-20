@@ -22,6 +22,15 @@
             android:layout_height="match_parent" />
     </FrameLayout>
 
+    <!-- Live Audio Visualizer Overlay (Neon Spectrum / Cosmic Warp) -->
+    <com.sanxvid.player.player.AudioVisualizerView
+        android:id="@+id/audioVisualizerView"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:clickable="false"
+        android:focusable="false"
+        android:visibility="gone" />
+
     <!-- 1990s Camrip ("Экранка") Audience Silhouette Overlay (above video, below HUD & gestures) -->
     <com.sanxvid.player.player.CamripOverlayView
         android:id="@+id/camripOverlayView"

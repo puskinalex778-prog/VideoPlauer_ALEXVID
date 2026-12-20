@@ -48,6 +48,10 @@ class PlayerPreferences(context: Context) {
         private const val KEY_VOLUME_BOOST = "volume_boost_200"
         private const val KEY_AUDIO_TIME_STRETCH = "audio_time_stretch"
         private const val KEY_AUDIO_DELAY_MS = "audio_delay_ms"
+        private const val KEY_AUDIO_OUTPUT = "audio_output_mode" // 0=AudioTrack, 1=OpenSL ES
+        private const val KEY_AUDIO_PASSTHROUGH = "audio_passthrough" // HDMI AC3/DTS/EAC3 bitstream
+        private const val KEY_AUDIO_DSP_MODE = "audio_dsp_mode" // 0=Off, 1=Night Compressor, 2=Voice Boost, 3=NormVol, 4=3D Spatial
+        private const val KEY_VISUALIZER_MODE = "audio_visualizer_mode" // 0=Off, 1=Neon Spectrum, 2=Cosmic Warp
 
         // Gestures & HUD
         private const val KEY_GESTURE_BRIGHTNESS = "gesture_brightness"
@@ -303,13 +307,13 @@ class PlayerPreferences(context: Context) {
         get() = prefs.getInt(KEY_SCREENSAVER_MINUTES, 5).coerceIn(0, 60)
         set(value) = prefs.edit().putInt(KEY_SCREENSAVER_MINUTES, value.coerceIn(0, 60)).apply()
 
-    // 0 = Random (Fish / Broken+Roach / Cinema), 1 = Fish, 2 = Broken+Roach, 3 = Cinema
+    // 0 = Random (all 5), 1 = Fish, 2 = Broken+Roach, 3 = Cinema, 4 = Matrix, 5 = Cosmic Neon
     var screensaverStyle: Int
-        get() = prefs.getInt(KEY_SCREENSAVER_STYLE, 0).coerceIn(0, 3)
-        set(value) = prefs.edit().putInt(KEY_SCREENSAVER_STYLE, value.coerceIn(0, 3)).apply()
+        get() = prefs.getInt(KEY_SCREENSAVER_STYLE, 0).coerceIn(0, 5)
+        set(value) = prefs.edit().putInt(KEY_SCREENSAVER_STYLE, value.coerceIn(0, 5)).apply()
 
     /**
-     * Picks the next screensaver mode (0 = FISH, 1 = BROKEN_ROACH, 2 = CINEMA).
+     * Picks the next screensaver mode (0=FISH, 1=BROKEN_ROACH, 2=CINEMA, 3=MATRIX, 4=COSMOS_NEON).
      * In Random mode, avoids repeating the same screensaver twice in a row.
      */
     fun pickNextScreensaverIndex(): Int {
@@ -317,9 +321,11 @@ class PlayerPreferences(context: Context) {
             1 -> 0
             2 -> 1
             3 -> 2
+            4 -> 3
+            5 -> 4
             else -> {
                 val last = prefs.getInt(KEY_LAST_SCREENSAVER, -1)
-                val candidates = listOf(0, 1, 2).filter { it != last }
+                val candidates = listOf(0, 1, 2, 3, 4).filter { it != last }
                 val next = candidates[kotlin.random.Random.nextInt(candidates.size)]
                 prefs.edit().putInt(KEY_LAST_SCREENSAVER, next).apply()
                 next
@@ -383,6 +389,26 @@ class PlayerPreferences(context: Context) {
     var defaultAudioDelayMs: Int
         get() = prefs.getInt(KEY_AUDIO_DELAY_MS, 0).coerceIn(-1000, 1000)
         set(value) = prefs.edit().putInt(KEY_AUDIO_DELAY_MS, value.coerceIn(-1000, 1000)).apply()
+
+    // 0 = AudioTrack (modern HD/TV), 1 = OpenSL ES (legacy compatibility)
+    var audioOutputMode: Int
+        get() = prefs.getInt(KEY_AUDIO_OUTPUT, 0).coerceIn(0, 1)
+        set(value) = prefs.edit().putInt(KEY_AUDIO_OUTPUT, value.coerceIn(0, 1)).apply()
+
+    // HDMI digital passthrough (AC3 / E-AC3 / DTS / TrueHD bitstream for TV receivers)
+    var audioPassthrough: Boolean
+        get() = prefs.getBoolean(KEY_AUDIO_PASSTHROUGH, false)
+        set(value) = prefs.edit().putBoolean(KEY_AUDIO_PASSTHROUGH, value).apply()
+
+    // 0 = Off, 1 = Night Mode (Dynamic Compressor), 2 = Voice/Dialogue Boost, 3 = Volume Normalizer, 4 = 3D Spatializer
+    var audioDspMode: Int
+        get() = prefs.getInt(KEY_AUDIO_DSP_MODE, 0).coerceIn(0, 4)
+        set(value) = prefs.edit().putInt(KEY_AUDIO_DSP_MODE, value.coerceIn(0, 4)).apply()
+
+    // Live audio visualizer inside player: 0 = Off, 1 = Neon Spectrum, 2 = Cosmic Warp
+    var audioVisualizerMode: Int
+        get() = prefs.getInt(KEY_VISUALIZER_MODE, 0).coerceIn(0, 2)
+        set(value) = prefs.edit().putInt(KEY_VISUALIZER_MODE, value.coerceIn(0, 2)).apply()
 
     // --- Gestures & HUD ---
 

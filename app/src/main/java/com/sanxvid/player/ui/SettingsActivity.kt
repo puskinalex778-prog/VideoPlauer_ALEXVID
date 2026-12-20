@@ -165,14 +165,16 @@ class SettingsActivity : AppCompatActivity() {
         addOption(
             playbackCard,
             title = "Заставка хранителя экрана",
-            subtitle = "Рыбка с попкорном, прозрачная трещина + таракан или кинотеатр с бабушкой",
+            subtitle = "Рыбка, трещина + таракан, кинотеатр, Цифровая Матрица или Космический Неон",
             value = screensaverStyleLabel(prefs.screensaverStyle)
         ) { tvVal ->
             val labels = arrayOf(
-                "Случайно (Рыбка / Таракан / Кинотеатр)",
-                "Только рыбка с попкорном",
-                "Только треснувший экран + таракан",
-                "Только кинотеатр с бабушкой"
+                "Случайно (все 5 визуализаций)",
+                "🐠 Только рыбка с попкорном",
+                "🪳 Только треснувший экран + таракан",
+                "🎬 Только кинотеатр с бабушкой",
+                "🟢 Только Цифровая Матрица",
+                "🌌 Только Космический Неон-Варп"
             )
             showChoiceDialog("Заставка хранителя экрана", labels, prefs.screensaverStyle) { idx ->
                 prefs.screensaverStyle = idx
@@ -258,7 +260,46 @@ class SettingsActivity : AppCompatActivity() {
         }
 
         // 3. ЗВУК
-        val audioCard = addSection("Звук")
+        val audioCard = addSection("Звук и аудио-процессор")
+        addOption(
+            audioCard,
+            title = "Движок вывода звука",
+            subtitle = "AudioTrack — современный вывод HD/ТВ с лучшей синхронизацией; OpenSL ES — для старых устройств",
+            value = audioOutputLabel(prefs.audioOutputMode)
+        ) { tvVal ->
+            val labels = arrayOf("AudioTrack (рекомендуется)", "OpenSL ES (совместимость)")
+            showChoiceDialog("Движок вывода звука", labels, prefs.audioOutputMode) { idx ->
+                prefs.audioOutputMode = idx
+                tvVal.text = audioOutputLabel(idx)
+            }
+        }
+
+        addOption(
+            audioCard,
+            title = "Обработчик звука (DSP-процессор)",
+            subtitle = "Компрессор выравнивает взрывы и тихие диалоги; 3D расширяет сцену",
+            value = audioDspLabel(prefs.audioDspMode)
+        ) { tvVal ->
+            val labels = arrayOf(
+                "Выкл (Чистый звук)",
+                "🌙 Ночной режим (Компрессор ДД)",
+                "🗣 Усиление голоса / диалогов",
+                "🔊 Нормализация громкости",
+                "🎧 3D Пространственный звук"
+            )
+            showChoiceDialog("Обработчик звука (DSP)", labels, prefs.audioDspMode) { idx ->
+                prefs.audioDspMode = idx
+                tvVal.text = audioDspLabel(idx)
+            }
+        }
+
+        addSwitch(
+            audioCard,
+            title = "HDMI Passthrough (AC3 / E-AC3 / DTS / TrueHD)",
+            subtitle = "Передавать оригинальный поток напрямую на ресивер/саундбар (отключает DSP-фильтры)",
+            checked = prefs.audioPassthrough
+        ) { prefs.audioPassthrough = it }
+
         addSwitch(
             audioCard,
             title = "Усиление громкости до 200%",
@@ -277,8 +318,7 @@ class SettingsActivity : AppCompatActivity() {
             audioCard,
             title = "Задержка звука по умолчанию",
             subtitle = "Синхронизация для Bluetooth-наушников и колонок",
-            value = formatDelayMs(prefs.defaultAudioDelayMs),
-            isLast = true
+            value = formatDelayMs(prefs.defaultAudioDelayMs)
         ) { tvVal ->
             val delays = intArrayOf(-500, -300, -200, -100, -50, 0, 50, 100, 200, 300, 500)
             val labels = delays.map { formatDelayMs(it) }.toTypedArray()
@@ -287,6 +327,20 @@ class SettingsActivity : AppCompatActivity() {
                 prefs.defaultAudioDelayMs = delays[idx]
                 tvVal.text = labels[idx]
             }
+        }
+
+        addOption(
+            audioCard,
+            title = "Встроенные аудиокодеки",
+            subtitle = "AC3, E-AC3, DTS, TrueHD, AAC, Opus, FLAC, MP3, Vorbis, ALAC, WMA, PCM",
+            value = "FFmpeg + VLC",
+            isLast = true
+        ) {
+            Toast.makeText(
+                this,
+                "Все аудиокодеки встроены в LibVLC 3.6.2 (AC3/DTS/TrueHD/Opus/FLAC/AAC)",
+                Toast.LENGTH_LONG
+            ).show()
         }
 
         // 4. ЖЕСТЫ И ИНТЕРФЕЙС
@@ -708,7 +762,19 @@ class SettingsActivity : AppCompatActivity() {
         1 -> "Рыбка"
         2 -> "Таракан"
         3 -> "Кинотеатр"
-        else -> "Случайно"
+        4 -> "Матрица"
+        5 -> "Космос"
+        else -> "Случайно (5)"
+    }
+
+    private fun audioOutputLabel(mode: Int) = if (mode == 1) "OpenSL ES" else "AudioTrack"
+
+    private fun audioDspLabel(mode: Int) = when (mode) {
+        1 -> "Ночной"
+        2 -> "Голос"
+        3 -> "Нормализ."
+        4 -> "3D Звук"
+        else -> "Выкл"
     }
 
     private fun orientationLabel(mode: Int) = when (mode) {

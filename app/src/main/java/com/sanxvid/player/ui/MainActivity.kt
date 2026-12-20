@@ -180,7 +180,9 @@ class MainActivity : AppCompatActivity() {
         val mode = when (modeIdx) {
             0 -> TvScreensaverView.Mode.FISH
             1 -> TvScreensaverView.Mode.BROKEN_ROACH
-            else -> TvScreensaverView.Mode.CINEMA
+            2 -> TvScreensaverView.Mode.CINEMA
+            3 -> TvScreensaverView.Mode.MATRIX
+            else -> TvScreensaverView.Mode.COSMOS_NEON
         }
         val snapshot = if (mode == TvScreensaverView.Mode.CINEMA && binding.root.width > 0 && binding.root.height > 0) {
             runCatching {

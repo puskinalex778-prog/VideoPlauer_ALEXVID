@@ -18,6 +18,7 @@ import java.util.Locale
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.sin
 import kotlin.random.Random
 
@@ -35,7 +36,9 @@ class TvScreensaverView @JvmOverloads constructor(
     enum class Mode {
         FISH,
         BROKEN_ROACH,
-        CINEMA
+        CINEMA,
+        MATRIX,
+        COSMOS_NEON
     }
 
     private var mode: Mode = Mode.FISH
@@ -120,6 +123,24 @@ class TvScreensaverView @JvmOverloads constructor(
         0, 0, 0, 1, 2, 1, 0, 0, 4, 4, 3, 3, 1, 2, 1, 5, 5, 5, 4, 0, 0
     )
 
+    // Matrix digital rain state
+    private data class MatrixDrop(var y: Float, var speed: Float, var length: Int, var seed: Int)
+    private val matrixDrops = mutableListOf<MatrixDrop>()
+    private val matrixChars = "01アイウエオカキクケコサシスセソタチツテトナニヌネノSANXVID79"
+    private val matrixPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        typeface = android.graphics.Typeface.MONOSPACE
+    }
+
+    // Cosmic Neon Warp state
+    private data class WarpStar(var x: Float, var y: Float, var z: Float, var color: Int)
+    private val warpStars = mutableListOf<WarpStar>()
+    private val warpPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeCap = Paint.Cap.ROUND }
+    private val auroraPath = android.graphics.Path()
+    private val auroraPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+    }
+
     private val clockFormat = SimpleDateFormat("HH:mm", Locale.getDefault())
 
     private val frameTick = Runnable {
@@ -169,6 +190,14 @@ class TvScreensaverView @JvmOverloads constructor(
                 grandmaFrame = 0
                 grandmaSeqIndex = 0
                 grandmaNextChangeMs = startTimeMs + 900L
+            }
+
+            Mode.MATRIX -> {
+                matrixDrops.clear()
+            }
+
+            Mode.COSMOS_NEON -> {
+                initWarpStars()
             }
         }
 
@@ -252,6 +281,16 @@ class TvScreensaverView @JvmOverloads constructor(
             Mode.CINEMA -> {
                 canvas.drawColor(Color.BLACK)
                 drawCinemaScene(canvas, w, h, now)
+            }
+
+            Mode.MATRIX -> {
+                canvas.drawColor(Color.rgb(2, 10, 4))
+                drawMatrixScene(canvas, w, h, dt, now)
+            }
+
+            Mode.COSMOS_NEON -> {
+                canvas.drawColor(Color.rgb(4, 6, 18))
+                drawCosmosNeonScene(canvas, w, h, dt, elapsedSec)
             }
         }
 
@@ -487,6 +526,128 @@ class TvScreensaverView @JvmOverloads constructor(
         dstRect.set(-half, -half, half, half)
         canvas.drawBitmap(sheet, srcRect, dstRect, bitmapPaint)
         canvas.restore()
+    }
+
+    private fun initWarpStars() {
+        warpStars.clear()
+        val colors = intArrayOf(
+            Color.rgb(0, 229, 255),
+            Color.rgb(155, 110, 255),
+            Color.rgb(255, 80, 210),
+            Color.rgb(225, 245, 255)
+        )
+        for (i in 0 until 180) {
+            warpStars.add(
+                WarpStar(
+                    x = Random.nextFloat() * 2f - 1f,
+                    y = Random.nextFloat() * 2f - 1f,
+                    z = Random.nextFloat() * 0.95f + 0.05f,
+                    color = colors[i % colors.size]
+                )
+            )
+        }
+    }
+
+    private fun drawMatrixScene(canvas: Canvas, w: Float, h: Float, dt: Float, now: Long) {
+        val density = resources.displayMetrics.density
+        val cellPx = (18f * density).coerceIn(18f, 36f)
+        val cols = (w / cellPx).toInt().coerceAtLeast(16)
+
+        if (matrixDrops.size != cols) {
+            matrixDrops.clear()
+            for (c in 0 until cols) {
+                matrixDrops.add(
+                    MatrixDrop(
+                        y = Random.nextFloat() * h - h * 0.5f,
+                        speed = (Random.nextFloat() * 140f + 95f) * density,
+                        length = Random.nextInt(10, 24),
+                        seed = Random.nextInt(1000)
+                    )
+                )
+            }
+        }
+
+        matrixPaint.textSize = cellPx * 0.92f
+        val timeBucket = (now / 110L).toInt()
+
+        for (c in 0 until cols) {
+            val drop = matrixDrops[c]
+            drop.y += drop.speed * dt
+            if (drop.y - drop.length * cellPx > h) {
+                drop.y = -Random.nextFloat() * h * 0.35f
+                drop.speed = (Random.nextFloat() * 145f + 90f) * density
+                drop.length = Random.nextInt(10, 24)
+            }
+            val x = c * cellPx
+            for (k in 0 until drop.length) {
+                val cy = drop.y - k * cellPx
+                if (cy < -cellPx || cy > h + cellPx) continue
+                val chIdx = ((drop.seed + k * 7 + (if (k == 0) timeBucket else timeBucket / 3)) and 0x7FFFFFFF) % matrixChars.length
+                val ch = matrixChars[chIdx].toString()
+                if (k == 0) {
+                    matrixPaint.color = Color.argb(255, 215, 255, 225)
+                } else {
+                    val fade = (1f - k.toFloat() / drop.length.toFloat()).coerceIn(0.05f, 1f)
+                    matrixPaint.color = Color.argb((fade * 235).toInt(), 0, (175 + fade * 80).toInt(), 70)
+                }
+                canvas.drawText(ch, x, cy, matrixPaint)
+            }
+        }
+    }
+
+    private fun drawCosmosNeonScene(canvas: Canvas, w: Float, h: Float, dt: Float, elapsedSec: Float) {
+        if (warpStars.isEmpty()) initWarpStars()
+
+        val cx = w * 0.5f
+        val cy = h * 0.5f
+        val scale = min(w, h) * 0.72f
+
+        // 3D Starfield hyperdrive
+        for (st in warpStars) {
+            val prevZ = st.z
+            st.z -= 0.42f * dt
+            if (st.z <= 0.03f) {
+                st.x = Random.nextFloat() * 2f - 1f
+                st.y = Random.nextFloat() * 2f - 1f
+                st.z = 1.0f
+                continue
+            }
+            val sx = cx + (st.x / st.z) * scale
+            val sy = cy + (st.y / st.z) * scale
+            val px = cx + (st.x / prevZ) * scale
+            val py = cy + (st.y / prevZ) * scale
+            val alpha = ((1f - st.z) * 255f).toInt().coerceIn(35, 255)
+            warpPaint.color = st.color
+            warpPaint.alpha = alpha
+            warpPaint.strokeWidth = (1f - st.z) * 4.5f + 1.2f
+            canvas.drawLine(px, py, sx, sy, warpPaint)
+        }
+
+        // Glowing neon aurora waves across the horizon
+        val density = resources.displayMetrics.density
+        val waveColors = intArrayOf(
+            Color.argb(190, 0, 229, 255),
+            Color.argb(165, 130, 80, 255),
+            Color.argb(150, 255, 64, 185)
+        )
+        for (layer in 0 until 3) {
+            auroraPath.reset()
+            auroraPaint.color = waveColors[layer]
+            auroraPaint.strokeWidth = (4.5f - layer) * density
+            val baseY = h * (0.50f + (layer - 1) * 0.06f)
+            val amp = h * (0.085f + layer * 0.02f)
+            val steps = 56
+            for (s in 0..steps) {
+                val nx = s.toFloat() / steps.toFloat()
+                val x = nx * w
+                val env = sin(nx * Math.PI).toFloat()
+                val y = baseY +
+                    sin(nx * 9.5f + elapsedSec * (1.8f + layer * 0.55f)).toFloat() * amp * env +
+                    cos(nx * 5.2f - elapsedSec * (1.2f + layer * 0.4f)).toFloat() * amp * 0.45f * env
+                if (s == 0) auroraPath.moveTo(x, y) else auroraPath.lineTo(x, y)
+            }
+            canvas.drawPath(auroraPath, auroraPaint)
+        }
     }
 
     override fun onDetachedFromWindow() {

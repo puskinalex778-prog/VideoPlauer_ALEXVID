@@ -3,14 +3,18 @@ package com.sanxvid.player.player
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.PictureInPictureParams
+import android.content.BroadcastReceiver
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Bitmap
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.net.Uri
 import android.os.BatteryManager
@@ -182,6 +186,37 @@ class PlayerActivity : AppCompatActivity() {
     private var isScreensaverActive = false
     private val screensaverRunnable = Runnable { showTvScreensaver() }
 
+    // Audio Focus & Headphone unplug safety
+    private var audioFocusRequest: AudioFocusRequest? = null
+    private var noisyReceiverRegistered = false
+    private val audioFocusListener = AudioManager.OnAudioFocusChangeListener { focusChange ->
+        when (focusChange) {
+            AudioManager.AUDIOFOCUS_LOSS,
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
+                if (mediaPlayer?.isPlaying == true) {
+                    mediaPlayer?.pause()
+                }
+            }
+
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
+                mediaPlayer?.setVolume((softwareVolumeBoost * 0.35f).roundToInt().coerceAtLeast(15))
+            }
+
+            AudioManager.AUDIOFOCUS_GAIN -> {
+                mediaPlayer?.setVolume(softwareVolumeBoost)
+            }
+        }
+    }
+    private val becomingNoisyReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY) {
+                if (mediaPlayer?.isPlaying == true) {
+                    mediaPlayer?.pause()
+                }
+            }
+        }
+    }
+
     private val scaleModes = listOf(
         MediaPlayer.ScaleType.SURFACE_BEST_FIT to R.string.scale_best_fit,
         MediaPlayer.ScaleType.SURFACE_FIT_SCREEN to R.string.scale_fit_screen,
@@ -248,11 +283,68 @@ class PlayerActivity : AppCompatActivity() {
         setupReviewControls()
         applyTvUiMode()
         binding.camripOverlayView.setCamripEnabled(prefs.camripModeEnabled)
+        applyAudioVisualizerMode()
+        registerNoisyReceiver()
         try {
             handleIntent(intent)
         } catch (t: Throwable) {
             showPlaybackError("Ошибка открытия видео: ${t.localizedMessage ?: t.javaClass.simpleName}")
         }
+    }
+
+    private fun registerNoisyReceiver() {
+        if (noisyReceiverRegistered) return
+        runCatching {
+            registerReceiver(becomingNoisyReceiver, IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY))
+            noisyReceiverRegistered = true
+        }
+    }
+
+    private fun requestPlayerAudioFocus() {
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val attrs = AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MOVIE)
+                    .build()
+                val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+                    .setAudioAttributes(attrs)
+                    .setAcceptsDelayedFocusGain(true)
+                    .setOnAudioFocusChangeListener(audioFocusListener)
+                    .build()
+                audioFocusRequest = req
+                audioManager.requestAudioFocus(req)
+            } else {
+                @Suppress("DEPRECATION")
+                audioManager.requestAudioFocus(
+                    audioFocusListener,
+                    AudioManager.STREAM_MUSIC,
+                    AudioManager.AUDIOFOCUS_GAIN
+                )
+            }
+        }
+    }
+
+    private fun abandonPlayerAudioFocus() {
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                audioFocusRequest?.let { audioManager.abandonAudioFocusRequest(it) }
+                audioFocusRequest = null
+            } else {
+                @Suppress("DEPRECATION")
+                audioManager.abandonAudioFocus(audioFocusListener)
+            }
+        }
+    }
+
+    private fun applyAudioVisualizerMode() {
+        val style = when (prefs.audioVisualizerMode) {
+            1 -> AudioVisualizerView.Style.NEON_SPECTRUM
+            2 -> AudioVisualizerView.Style.COSMIC_WARP
+            else -> AudioVisualizerView.Style.OFF
+        }
+        binding.audioVisualizerView.setVisualizerStyle(style)
+        binding.audioVisualizerView.setPlaying(mediaPlayer?.isPlaying == true)
     }
 
     override fun onResume() {
@@ -266,6 +358,7 @@ class PlayerActivity : AppCompatActivity() {
         }
         binding.camripOverlayView.setCamripEnabled(prefs.camripModeEnabled)
         binding.camripOverlayView.setVideoPlaying(mediaPlayer?.isPlaying == true)
+        applyAudioVisualizerMode()
         binding.playerRoot.keepScreenOn = prefs.keepScreenOn
         runCatching { mediaPlayer?.setAudioDelay(prefs.defaultAudioDelayMs * 1000L) }
         updateClockAndBattery()
@@ -302,7 +395,9 @@ class PlayerActivity : AppCompatActivity() {
         val mode = when (modeIdx) {
             0 -> TvScreensaverView.Mode.FISH
             1 -> TvScreensaverView.Mode.BROKEN_ROACH
-            else -> TvScreensaverView.Mode.CINEMA
+            2 -> TvScreensaverView.Mode.CINEMA
+            3 -> TvScreensaverView.Mode.MATRIX
+            else -> TvScreensaverView.Mode.COSMOS_NEON
         }
         // Hide HUD controls so the real paused video frame shows cleanly behind transparent cracks or inside cinema!
         setControlsVisible(false)
@@ -494,8 +589,9 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private fun initVlcEngine() {
+        val aout = if (prefs.audioOutputMode == 1) "--aout=opensles" else "--aout=android_audiotrack"
         val options = arrayListOf(
-            "--aout=opensles",
+            aout,
             if (prefs.audioTimeStretch) "--audio-time-stretch" else "--no-audio-time-stretch",
             "--freetype-rel-fontsize=${prefs.subtitleRelFontSize}",
             "--freetype-color=${prefs.subtitleColor}",
@@ -503,6 +599,52 @@ class PlayerActivity : AppCompatActivity() {
             "--freetype-background-opacity=${prefs.subtitleBgOpacity}",
             "--avcodec-fast"
         )
+        // HDMI Digital Passthrough vs Software Audio DSP Processors
+        if (prefs.audioPassthrough && prefs.audioOutputMode == 0) {
+            options.add("--spdif")
+        } else {
+            when (prefs.audioDspMode) {
+                1 -> {
+                    // Night Mode Dynamic Range Compressor (boosts quiet dialogue, tames explosions)
+                    options.add("--audio-filter=compressor")
+                    options.add("--compressor-rms-peak=0.2")
+                    options.add("--compressor-attack=30.0")
+                    options.add("--compressor-release=250.0")
+                    options.add("--compressor-threshold=-20.0")
+                    options.add("--compressor-ratio=4.0")
+                    options.add("--compressor-knee=2.5")
+                    options.add("--compressor-makeup-gain=10.0")
+                }
+
+                2 -> {
+                    // Voice / Dialogue Clarity Boost (gentle compression + vocal presence EQ)
+                    options.add("--audio-filter=compressor")
+                    options.add("--compressor-rms-peak=0.1")
+                    options.add("--compressor-attack=25.0")
+                    options.add("--compressor-release=200.0")
+                    options.add("--compressor-threshold=-18.0")
+                    options.add("--compressor-ratio=3.5")
+                    options.add("--compressor-makeup-gain=9.0")
+                }
+
+                3 -> {
+                    // Volume Normalizer (evens out loudness across tracks & scenes)
+                    options.add("--audio-filter=normvol")
+                    options.add("--norm-buff-size=20")
+                    options.add("--norm-max-level=2.0")
+                }
+
+                4 -> {
+                    // 3D Spatializer (wider cinema soundstage on TV / headphones)
+                    options.add("--audio-filter=spatializer")
+                    options.add("--spatializer-roomsize=0.6")
+                    options.add("--spatializer-width=1.0")
+                    options.add("--spatializer-wet=0.25")
+                    options.add("--spatializer-dry=0.65")
+                    options.add("--spatializer-damp=0.5")
+                }
+            }
+        }
         if (prefs.subtitleAutoLoad) {
             options.add("--sub-autodetect-file")
         }
@@ -519,10 +661,41 @@ class PlayerActivity : AppCompatActivity() {
         }
         libVLC = LibVLC(this, options)
         mediaPlayer = MediaPlayer(libVLC).apply {
-            // useTextureView = true enables smooth 1x-8x zoom/pan & clean direct video screenshots
+            // useTextureView = true enables smooth 1x-12x zoom/pan & clean direct video screenshots
             attachViews(binding.vlcVideoLayout, null, true, true)
             videoScale = scaleModes[currentScaleIndex].first
             setEventListener { event -> handleVlcEvent(event) }
+        }
+    }
+
+    /**
+     * Rebuilds LibVLC with updated audio DSP/output settings and seamlessly resumes at the exact timestamp.
+     */
+    private fun reloadAudioEngineAtCurrentPosition() {
+        val resumePos = mediaPlayer?.time?.coerceAtLeast(0L) ?: 0L
+        val uriToPlay = currentUriString
+        val titleToPlay = currentTitle
+        if (uriToPlay.isBlank()) return
+
+        runCatching {
+            mediaPlayer?.apply {
+                stop()
+                detachViews()
+                release()
+            }
+            mediaPlayer = null
+            libVLC?.release()
+            libVLC = null
+        }
+
+        try {
+            initVlcEngine()
+            prefs.savePosition(uriToPlay, resumePos, mediaPlayer?.length ?: 0L)
+            playMedia(uriToPlay, titleToPlay)
+            pendingResumePosition = resumePos
+            hasAppliedResume = false
+        } catch (t: Throwable) {
+            showPlaybackError("Ошибка перезапуска аудиодвижка: ${t.localizedMessage}")
         }
     }
 
@@ -728,9 +901,11 @@ class PlayerActivity : AppCompatActivity() {
                 }
 
                 MediaPlayer.Event.Playing -> {
+                    requestPlayerAudioFocus()
                     cancelTvScreensaverTimer()
                     if (isScreensaverActive) dismissTvScreensaver()
                     binding.camripOverlayView.setVideoPlaying(true)
+                    binding.audioVisualizerView.setPlaying(true)
                     binding.layoutBuffering.visibility = View.GONE
                     binding.layoutError.visibility = View.GONE
                     preciseFrameTimeMs = -1.0
@@ -745,6 +920,7 @@ class PlayerActivity : AppCompatActivity() {
 
                 MediaPlayer.Event.Paused -> {
                     binding.camripOverlayView.setVideoPlaying(false)
+                    binding.audioVisualizerView.setPlaying(false)
                     binding.btnPlayPause.setImageResource(R.drawable.ic_play)
                     binding.btnReviewPlayPause.setImageResource(R.drawable.ic_play)
                     handler.removeCallbacks(hideControlsRunnable)
@@ -2026,8 +2202,23 @@ class PlayerActivity : AppCompatActivity() {
         } else {
             "🎞 Режим «Экранка» (90-е): ВЫКЛ"
         }
+        val dspLabel = when {
+            prefs.audioPassthrough -> "🔊 Обработчик звука: HDMI Passthrough"
+            prefs.audioDspMode == 1 -> "🔊 Обработчик звука: Ночной (Компрессор)"
+            prefs.audioDspMode == 2 -> "🔊 Обработчик звука: Усиление голоса"
+            prefs.audioDspMode == 3 -> "🔊 Обработчик звука: Нормализация"
+            prefs.audioDspMode == 4 -> "🔊 Обработчик звука: 3D Пространственный"
+            else -> "🔊 Обработчик звука (DSP): Выкл"
+        }
+        val visLabel = when (prefs.audioVisualizerMode) {
+            1 -> "✨ Визуализация звука: Неоновый спектр"
+            2 -> "✨ Визуализация звука: Космический варп"
+            else -> "✨ Визуализация звука: Выкл"
+        }
         val items = arrayOf(
             "🎛 Эквалайзер и задержка звука",
+            dspLabel,
+            visLabel,
             "🎨 Цвет, контраст, ночной режим и зеркало",
             abLabel,
             "🔖 Закладки (Таймкоды для обзора)",
@@ -2041,10 +2232,12 @@ class PlayerActivity : AppCompatActivity() {
             .setItems(items) { _, which ->
                 when (which) {
                     0 -> showEqualizerDialog()
-                    1 -> showVideoFilterDialog()
-                    2 -> toggleAbLoopPoint()
-                    3 -> showBookmarksDialog()
-                    4 -> {
+                    1 -> showAudioDspDialog()
+                    2 -> showAudioVisualizerDialog()
+                    3 -> showVideoFilterDialog()
+                    4 -> toggleAbLoopPoint()
+                    5 -> showBookmarksDialog()
+                    6 -> {
                         val next = !prefs.camripModeEnabled
                         prefs.camripModeEnabled = next
                         binding.camripOverlayView.setCamripEnabled(next)
@@ -2054,11 +2247,52 @@ class PlayerActivity : AppCompatActivity() {
                             if (next) "Режим «Экранка» включён" else "Режим «Экранка» выключен"
                         )
                     }
-                    5 -> showMediaInfoDialog()
-                    6 -> showSleepTimerDialog()
-                    7 -> startActivity(Intent(this, SettingsActivity::class.java))
+                    7 -> showMediaInfoDialog()
+                    8 -> showSleepTimerDialog()
+                    9 -> startActivity(Intent(this, SettingsActivity::class.java))
                 }
             }
+            .show()
+    }
+
+    private fun showAudioDspDialog() {
+        val labels = arrayOf(
+            "Выкл (Чистый звук)",
+            "🌙 Ночной режим (Компрессор ДД — тише взрывы, громче речь)",
+            "🗣 Усиление голоса / диалогов",
+            "🔊 Нормализация громкости (NormVol)",
+            "🎧 3D Пространственный звук (Spatializer)"
+        )
+        MaterialAlertDialogBuilder(this)
+            .setTitle("🔊 Обработчик звука (DSP)")
+            .setSingleChoiceItems(labels, prefs.audioDspMode) { dialog, which ->
+                prefs.audioDspMode = which
+                if (which > 0 && prefs.audioPassthrough) {
+                    prefs.audioPassthrough = false
+                }
+                dialog.dismiss()
+                reloadAudioEngineAtCurrentPosition()
+                showOsd(R.drawable.ic_volume, labels[which].substringBefore(" ("))
+            }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
+    }
+
+    private fun showAudioVisualizerDialog() {
+        val labels = arrayOf(
+            "Выкл",
+            "🌊 Неоновый спектр (40 полос + волны)",
+            "🌌 Космический варп (3D звёзды + плазма)"
+        )
+        MaterialAlertDialogBuilder(this)
+            .setTitle("✨ Визуализация звука")
+            .setSingleChoiceItems(labels, prefs.audioVisualizerMode) { dialog, which ->
+                prefs.audioVisualizerMode = which
+                applyAudioVisualizerMode()
+                dialog.dismiss()
+                showOsd(R.drawable.ic_equalizer, labels[which].substringBefore(" ("))
+            }
+            .setNegativeButton(R.string.cancel, null)
             .show()
     }
 
@@ -2067,6 +2301,21 @@ class PlayerActivity : AppCompatActivity() {
     private fun applySavedEqualizer() {
         val player = mediaPlayer ?: return
         if (!prefs.eqEnabled) {
+            // If Voice/Dialogue Clarity DSP mode is selected, apply a clean vocal-presence EQ boost
+            if (prefs.audioDspMode == 2 && !prefs.audioPassthrough) {
+                val bandCount = MediaPlayer.Equalizer.getBandCount()
+                val voiceEq = MediaPlayer.Equalizer.create()
+                voiceEq.setPreAmp(2.0f)
+                // 60Hz, 170Hz, 310Hz, 600Hz, 1kHz, 3kHz, 6kHz, 12kHz, 14kHz, 16kHz
+                val voiceCurve = floatArrayOf(-3f, -2f, 0f, 2f, 4.5f, 6f, 4f, 1.5f, 0f, -1f)
+                for (i in 0 until bandCount) {
+                    voiceEq.setAmp(i, voiceCurve.getOrElse(i) { 0f })
+                }
+                activeEqualizer = voiceEq
+                player.setEqualizer(voiceEq)
+                binding.btnEqualizer.setColorFilter(ContextCompat.getColor(this, R.color.accent_cyan))
+                return
+            }
             player.setEqualizer(null)
             activeEqualizer = null
             binding.btnEqualizer.clearColorFilter()
@@ -2955,6 +3204,11 @@ class PlayerActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        abandonPlayerAudioFocus()
+        if (noisyReceiverRegistered) {
+            runCatching { unregisterReceiver(becomingNoisyReceiver) }
+            noisyReceiverRegistered = false
+        }
         stopFrameAutoRepeat()
         handler.removeCallbacksAndMessages(null)
         saveCurrentProgress()
